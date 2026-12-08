@@ -181,7 +181,7 @@ def compute(cfg: GameConfig) -> Report:
     mb = float((xs[body] * pb).sum())
     rep.stats["sd_excluding_1000x_plus"] = math.sqrt(float(((xs[body] - mb) ** 2 * pb).sum()))
     rep.stats["p_1000x_plus"] = float(full[~body].sum())
-    rep.buckets.append({"range": "no win", "p": float(capped[0])})
+    rep.buckets.append({"range": "no win", "lo": 0, "hi": 0, "p": float(capped[0])})
     edges = [b for b in BUCKETS_X if b < cfg.max_win_x] + [cfg.max_win_x]
     for lo, hi in zip(edges, edges[1:] + [None]):
         sel = (xs > lo) if lo == 0 else (xs >= lo)
@@ -191,7 +191,7 @@ def compute(cfg: GameConfig) -> Report:
         label = f"{lo}x - {hi}x" if hi else f"{lo}x (max win)"
         if lo == 0:
             label = f"> 0x - {hi}x"
-        rep.buckets.append({"range": label, "p": pr, "one_in": (1 / pr) if pr > 0 else None,
+        rep.buckets.append({"range": label, "lo": lo, "hi": hi, "p": pr, "one_in": (1 / pr) if pr > 0 else None,
                             "rtp_share": float((xs[sel] * full[sel]).sum())})
     surv = np.cumsum(full[::-1])[::-1]
     for xv in sorted(set(np.round(np.logspace(-1, math.log10(cfg.max_win_x), 61), 1))):
