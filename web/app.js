@@ -8,6 +8,8 @@ import { Reels } from "./reels.js";
 import { $, eur, sleep, say, countUp, modal, pace } from "./ui.js";
 import { openTheBox, playNineLives, playHoldWin, jackpotBanner, playHalfLife } from "./features.js";
 import { initStats, renderStats } from "./stats.js";
+import { leaveForTheNight, morningReport } from "./night.js";
+import { sfx, isMuted, setMuted } from "./sound.js";
 
 installSymbols();
 
@@ -43,6 +45,7 @@ function updateControls() {
   $("bet-down").disabled = busy || i <= 0;
   $("bet-up").disabled = busy || i >= S.bets_cents.length - 1;
   $("topup").disabled = busy;
+  $("night").disabled = busy;
   $("hl-open").hidden = !hl;
   $("hl-open").disabled = busy;
 }
@@ -122,7 +125,7 @@ async function presentSpin(spin) {
     say(`<span class="muted">The boxes collapsed:</span> ${describeCollapse(spin)}`);
     await sleep(600);
   }
-  if (spin.clicks) reels.pulse("CLICK");
+  if (spin.clicks) { reels.pulse("CLICK"); sfx.click(); }
   reels.mark(reels.winningCells(spin));
 }
 
@@ -171,10 +174,12 @@ async function presentRound(round, state) {
     if (x >= 15 && !round.feature && !round.jackpots.length) {
       $("banner").innerHTML = `<div class="t">${x >= 100 ? "MONUMENTAL" : x >= 40 ? "MEGA WIN" : "BIG WIN"}</div><div class="v">${eur(0)}</div>`;
       $("banner").hidden = false;
+      sfx.bigWin();
       await countUp($("banner").querySelector(".v"), total, 1600);
       await sleep(900);
       $("banner").hidden = true;
     }
+    if (x < 15) sfx.win(x);
     await countUp(winEl, total, Math.min(1200, 300 + 60 * x));
   }
   renderState(state);
@@ -252,6 +257,78 @@ async function halfLife() {
   }
 }
 
+// Leave for the night: the lab plays on the shared pots; then the morning report.
+async function night() {
+  if (busy) return;
+  setBusy(true);
+  try {
+    sfx.night();
+    const out = await leaveForTheNight(api, S, cfg);
+    if (!out) return;
+    renderState(out.state);
+    await refreshStats();
+    await api.save();
+    say(`<span class="muted">Good morning. The lab played ${out.summary.spins.toLocaleString()} spins while you were away.</span>`);
+    if (await morningReport(out, cfg) === "everyone") document.querySelector('#stats-tabs [data-tab="everyone"]').click();
+    return out;
+  } finally {
+    setBusy(false);
+  }
+}
+
+// ---------------------------------------------------------------- save files
+async function exportSave() {
+  await api.save();
+  const text = localStorage.getItem(SAVE_KEY);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = `schrodingers-cat-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  say(`<span class="muted">Session saved to a file. "Import save" loads it back, here or in another browser.</span>`);
+}
+
+async function importSave(file) {
+  if (!file || busy) return;
+  const text = await file.text();
+  const info = await api.send("check_save", text);
+  if (!info.ok) {
+    await modal(`<h3>Cannot load this file</h3><p>${info.version && info.version !== cfg.version
+      ? `It was saved by version ${info.version} of the game; this is version ${cfg.version}, whose maths differs.`
+      : "It is not a Schrödinger's Cat save file."}</p>`, [{ id: "ok", label: "OK", primary: true }]);
+    return;
+  }
+  const when = info.saved_at ? new Date(info.saved_at * 1000).toLocaleString() : "an unknown date";
+  const ok = await modal(`<h3>Load this session?</h3><p>Saved ${when}: balance <b>${eur(info.credits_cents)}</b>,
+    ${info.spins.toLocaleString()} spins. It replaces your current session in this browser.</p>`,
+    [{ id: "no", label: "Cancel" }, { id: "yes", label: "Load it", primary: true }]);
+  if (ok !== "yes") return;
+  localStorage.setItem(SAVE_KEY, text);
+  location.reload();
+}
+
+// "Welcome back": time away, and a Half-Life round settled because you left mid-round.
+async function welcomeBack(w) {
+  if (!w) return;
+  if (w.incompatible) {
+    await modal(`<h3>A fresh start</h3><p>Your saved session was made with version ${w.save_version} of the game.
+      The maths has changed since (this is version ${cfg.version}), so a new session starts with €1,000.</p>`,
+      [{ id: "ok", label: "Play", primary: true }]);
+    return;
+  }
+  const away = w.saved_at ? Date.now() / 1000 - w.saved_at : 0;
+  const ago = away < 3600 ? `${Math.max(1, Math.round(away / 60))} minutes` : away < 86400 * 2
+    ? `${Math.round(away / 3600)} hours` : `${Math.round(away / 86400)} days`;
+  const hl = w.half_life_settled;
+  if (!hl && away < 1800) return;
+  const hlText = !hl ? "" : hl.win_cents
+    ? `<p>You left during a Half-Life round. Leaving counts as collecting, so it was paid at that moment: <b>${eur(hl.win_cents)}</b>.</p>`
+    : `<p>You left during a Half-Life round, and the nucleus had already decayed: the prize was lost.</p>`;
+  await modal(`<h3>Welcome back</h3><p>You were away for ${ago}. Your balance is <b>${eur(S.credits_cents)}</b>
+    after ${S.spins.toLocaleString()} spins; your Geiger meter is at ${S.meter.clicks} / ${S.meter.to_fill}.</p>${hlText}
+    <p class="small">The jackpot pots are where you (and the lab) left them.</p>`, [{ id: "ok", label: "Play", primary: true }]);
+}
+
 // DEBUG: fill the Geiger meter (the Half-Life round it gives is kept out of the stats).
 async function debugFill() {
   if (busy || S.half_life || S.half_life_pending) return;
@@ -291,10 +368,19 @@ async function main() {
   $("hl-open").onclick = halfLife;
   $("reset").onclick = resetSession;
   $("debug-fill").onclick = debugFill;
+  $("night").onclick = night;
+  $("export").onclick = exportSave;
+  $("import").onclick = () => $("import-file").click();
+  $("import-file").onchange = (e) => { importSave(e.target.files[0]); e.target.value = ""; };
+  const mute = $("mute");
+  const showMute = () => { mute.textContent = isMuted() ? "🔇" : "🔊"; mute.title = isMuted() ? "Sound off: click to turn on" : "Sound on: click to mute"; mute.setAttribute("aria-pressed", isMuted()); };
+  mute.onclick = () => { setMuted(!isMuted()); showMute(); };
+  showMute();
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && $("overlay").hidden && !e.repeat) { e.preventDefault(); play("spin"); }
   });
   say(boot.state.half_life_pending ? "Your Geiger meter is full: play Half-Life." : "Press SPIN or the space bar.");
+  if (!SELFTEST) await welcomeBack(boot.welcome);
   if (SELFTEST) selftest();
 }
 
@@ -339,8 +425,14 @@ async function selftest() {
     document.querySelector('#stats-tabs [data-tab="you"]').click();
     const statsOk = snap.you.rounds === visit.spins && snap.you.staked_cents === visit.staked
       && snap.you.won_cents === visit.won && cards >= 8 && everyoneOk;
-    const stats = { rounds: snap.you.rounds, won: snap.you.won_cents, cards, everyoneOk };
-    const report = { pass: errors.length === 0 && cells === 15 && !need() && hlOk && statsOk, errors, cells, spinMs, stats, visit };
+    // a night of 10^5 lab spins (the robot picks the default choice), then the Everyone tab
+    const n = await night();
+    const ev = (await api.send("stats")).everyone;
+    const nightOk = !!n && ev && ev.spins === n.summary.spins && n.summary.spins === 100000
+      && document.querySelector('#stats-tabs [data-tab="everyone"]').getAttribute("aria-selected") === "true"
+      && document.querySelectorAll("#stats-body .card").length >= 4;
+    const stats = { rounds: snap.you.rounds, won: snap.you.won_cents, cards, everyoneOk, nightOk, nightSpins: n && n.summary.spins };
+    const report = { pass: errors.length === 0 && cells === 15 && !need() && hlOk && statsOk && nightOk, errors, cells, spinMs, stats, visit };
     beacon("UITEST " + JSON.stringify(report));
   } catch (e) {
     beacon("UITEST ERROR " + e.stack);
@@ -349,7 +441,18 @@ async function selftest() {
   }
 }
 
+// If loading fails or stalls, say so and offer a way out instead of spinning forever.
+function loadingTrouble(text) {
+  if ($("loading").hidden) return;
+  $("loading-msg").innerHTML = `${text}<div class="loading-actions">
+    <button class="primary" id="ld-retry">Try again</button>
+    <button id="ld-fresh" title="Deletes the save in this browser">Start fresh</button></div>`;
+  $("ld-retry").onclick = () => location.reload();
+  $("ld-fresh").onclick = () => { localStorage.removeItem(SAVE_KEY); location.reload(); };
+}
+setTimeout(() => loadingTrouble("Still loading after 90 s. The Python download may have stalled."), 90_000);
+
 main().catch((e) => {
-  $("loading-msg").textContent = "Could not start the game: " + e.message;
+  loadingTrouble("Could not start the game: " + e.message);
   if (SELFTEST) fetch("selftest-log?" + encodeURIComponent("UITEST ERROR " + e.message));
 });

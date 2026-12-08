@@ -94,3 +94,16 @@ def test_night_moves_pots_not_player():
     out = s.night_finish()
     assert out["summary"]["spins"] == 10_000
     assert s.player.to_dict() == me and s.lab.spins == 10_000
+
+
+def test_welcome_back_reports_a_half_life_settled_on_load():
+    t = [0.0]
+    s = Session(seed=21, clock=lambda: t[0])
+    s.debug_fill_meter()
+    s.hl_start()
+    t[0] += 0.5
+    text = s.save()
+    s2 = Session.load(text)
+    w = s2.welcome
+    assert w["saved_at"] > 0 and w["half_life_settled"] is not None
+    assert Session.load(text.replace('"version": "', '"version": "old-')).welcome["incompatible"]

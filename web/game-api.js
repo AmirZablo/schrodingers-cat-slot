@@ -24,6 +24,13 @@ export class GameAPI {
       if (msg.ok) p.resolve(msg.data);
       else p.reject(new Error(msg.error));
     };
+    // A crashed worker (a failed download, out of memory) never answers:
+    // fail every waiting call instead of leaving the page waiting forever.
+    this.worker.onerror = (e) => {
+      const err = new Error("the Python worker stopped" + (e.message ? ": " + e.message : ""));
+      for (const p of this.pending.values()) p.reject(err);
+      this.pending.clear();
+    };
   }
 
   send(cmd, ...args) {

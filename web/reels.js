@@ -8,6 +8,7 @@
 
 import { symbolSVG } from "./symbols.js";
 import { ms, sleep } from "./ui.js";
+import { sfx } from "./sound.js";
 
 const ROWS = 3;
 const BASE_MS = 1100;         // first reel stops after this
@@ -59,6 +60,7 @@ export class Reels {
   // is no anticipation, since scatters cannot trigger anything there.
   async spin(grid, stops, mode = "base", { fast = false, onReelStop = () => {}, onTease = () => {} } = {}) {
     this.clearMarks();
+    if (!fast) sfx.spin();
     const old = this.grid || grid;
     const h = this.reels[0].reel.clientHeight / ROWS;
     let scattersSoFar = 0;
@@ -88,7 +90,10 @@ export class Reels {
         strip.replaceChildren(...[...strip.children].slice(0, ROWS));
         anim.cancel();
         reel.classList.remove("spinning", "tease");
+        sfx.reelStop(r);
+        if (grid[r].includes("SCAT")) sfx.scatter();
         if (r === teaseFrom - 1) {                  // this reel showed the second observer: tease the rest
+          sfx.tease();
           for (let k = teaseFrom; k < 5; k++) this.reels[k].reel.classList.add("tease");
           onTease();
         }

@@ -23,6 +23,7 @@
   <section class="game" aria-label="Slot machine">
     <header class="marquee">
       <h1>Schrödinger's Cat</h1>
+      <button id="mute" class="mute" aria-label="Mute sound">🔊</button>
       <div class="sub">5 reels · 243 ways · max win 5,000×</div>
     </header>
 
@@ -71,11 +72,15 @@
     </div>
 
     <footer class="session">
+      <button id="night" class="night-btn" title="The lab's players play this machine while you are away">☾ Leave for the night</button>
       <span>Time <b id="clock">0:00</b></span>
       <span>Spins <b id="spins">0</b></span>
       <span>Deposited <b id="deposits">—</b></span>
       <span>Net <b id="net">—</b></span>
       <button id="reset" class="link">Reset session</button>
+      <button id="export" class="link" title="Download your session as a file">Export save</button>
+      <button id="import" class="link" title="Load a session from a file">Import save</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
       <button id="debug-fill" class="link debug" title="Debug: fill the Geiger meter to try Half-Life (not counted in the statistics)">debug: fill meter</button>
       <div class="legal">Play money only. RTP 96.00%. A maths portfolio piece; no real-money gambling.</div>
     </footer>

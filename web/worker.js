@@ -28,7 +28,7 @@ async function boot(saveText) {
     py.runPython(`
 import sys, json
 sys.path.insert(0, "/slot")
-from app.session import Session
+from app.session import Session, SAVE_VERSION
 REPORT = json.load(open("/slot/reports/calculator.json"))
 SESSIONS = json.load(open("/slot/reports/sessions.json"))
 S = None
@@ -36,7 +36,18 @@ S = None
 def new_session(save_text):
     global S
     S = Session.load(save_text, report=REPORT) if save_text else Session(report=REPORT)
-    return json.dumps({"state": S.state(), "exact": REPORT, "sessions": SESSIONS, "config": S.cfg.raw})
+    return json.dumps({"state": S.state(), "exact": REPORT, "sessions": SESSIONS, "config": S.cfg.raw,
+                       "welcome": S.welcome})
+
+def check_save(text):
+    """Can this text be loaded? (for importing a save file)"""
+    try:
+        d = json.loads(text)
+        ok = d.get("v") == SAVE_VERSION and d.get("version") == S.cfg.raw["version"] and "player" in d
+        return json.dumps({"ok": ok, "version": d.get("version"), "credits_cents": d.get("player", {}).get("credits_cents"),
+                           "spins": d.get("player", {}).get("spins"), "saved_at": d.get("saved_at")})
+    except Exception as e:
+        return json.dumps({"ok": False, "error": str(e)})
 
 def call(name, *args):
     return json.dumps(getattr(S, name)(*args), allow_nan=False)
@@ -89,14 +100,19 @@ function collectHalfLife() {
   return pyCall("hl_collect");
 }
 
-// Leave for the night: play in chunks so progress can be reported.
+// Leave for the night: play in chunks so progress can be reported, and so a
+// "come back early" message can get in between two chunks.
+let nightStop = false;
 function runNight(spins) {
   const out = pyCall("night_start", spins);
   if (out.error) return out;
+  nightStop = false;
+  const t0 = performance.now();
   const step = () => {
     const p = pyCall("night_step", 5000);
+    p.elapsed = (performance.now() - t0) / 1000;
     postMessage({ event: "night_progress", data: p });
-    if (p.finished) postMessage({ event: "night_done", data: pyCall("night_finish") });
+    if (p.finished || nightStop) postMessage({ event: "night_done", data: pyCall("night_finish") });
     else setTimeout(step, 0);
   };
   setTimeout(step, 0);
@@ -115,7 +131,9 @@ const COMMANDS = {
   hl_start: () => startHalfLife(),
   hl_collect: () => collectHalfLife(),
   night: (spins) => runNight(spins),
+  night_stop: () => { nightStop = true; return {}; },
   save: () => py.globals.get("S").save(),
+  check_save: (text) => JSON.parse(py.globals.get("check_save")(text)),
 };
 
 onmessage = async (e) => {

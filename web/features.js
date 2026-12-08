@@ -5,6 +5,7 @@
 
 import { symbolSVG } from "./symbols.js";
 import { $, eur, sleep, ms, say, countUp, stage, hideStage, clicked, modal } from "./ui.js";
+import { sfx } from "./sound.js";
 
 const art = (name, cls = "art") => `<svg class="${cls}" viewBox="0 0 100 100"><use href="#s-${name}"/></svg>`;
 
@@ -23,6 +24,7 @@ export async function openTheBox(round) {
   await clicked($("open-box"));
   $("open-box").disabled = true;
   $("box-stage").classList.add("shake");
+  sfx.boxShake();
   await sleep(900);
   m.querySelector(".odds").remove();
   $("box-stage").classList.remove("shake");
@@ -34,6 +36,7 @@ export async function openTheBox(round) {
     : `<b>Hold &amp; Win.</b> Coins stick where they land. Three respins, and every new coin resets them
        to three. Fill all 15 cells for the Grand: ${"5,000×"} your bet.`;
   m.classList.add(alive ? "is-alive" : "is-dead");
+  alive ? sfx.alive() : sfx.dead();
   $("open-box").textContent = "Begin";
   $("open-box").disabled = false;
   await clicked($("open-box"));
@@ -90,6 +93,8 @@ export async function playNineLives(reels, round) {
       if (was && !now) el.classList.add("dying");
       if (!was && now) { el.classList.remove("dying"); el.classList.add("revive"); }
     });
+    if (lives_after < lives) sfx.lifeLost();
+    else if (lives_after > lives) sfx.lifeGained();
     lives = lives_after;
     await sleep(spin.win_cents || spin.scatters ? 900 : 380);
     lifeEls.forEach((el) => el.classList.remove("dying", "revive"));
@@ -124,6 +129,7 @@ export async function playHoldWin(round) {
     await sleep(delay);
     cells[cell].innerHTML = coinHTML(x, bet);
     cells[cell].classList.add("filled", "land");
+    sfx.coin(x);
     filled += 1;
     $("hw-n").textContent = `${filled} / 15`;
     countUp($("hw-total"), total + x * bet, 300, total);
@@ -144,6 +150,7 @@ export async function playHoldWin(round) {
     lamps(step.respins_left);
     if (fresh.length) {
       $("lamps").classList.remove("reset"); void $("lamps").offsetWidth; $("lamps").classList.add("reset");
+      sfx.respinReset();
       say(`${fresh.length} new coin${fresh.length > 1 ? "s" : ""}: respins back to 3`);
     } else {
       say(step.respins_left ? `${step.respins_left} respin${step.respins_left > 1 ? "s" : ""} left` : "No more respins.");
@@ -155,6 +162,7 @@ export async function playHoldWin(round) {
     board.classList.add("grand");
     $("banner").innerHTML = `<div class="t">GRAND</div><div class="v">${eur(0)}</div>`;
     $("banner").hidden = false;
+    sfx.jackpot();
     await countUp($("banner").querySelector(".v"), 5000 * bet, 2500);
     await sleep(1200);
     $("banner").hidden = true;
@@ -176,6 +184,7 @@ export async function jackpotBanner(jp, cfg) {
     <p>The ${jp.tier} pot dropped on your spin. It had to drop before €${cfg.jackpots[jp.tier].cap_eur.toLocaleString()};
        your chance on each spin was proportional to your bet.</p>
     <div class="buttons"><button class="primary" id="jp-ok" disabled>Collect</button></div>`, "jackpot " + jp.tier);
+  sfx.jackpot();
   await countUp($("jp-amount"), jp.win_cents, 1800);
   $("jp-ok").disabled = false;
   await clicked($("jp-ok"));
@@ -236,11 +245,17 @@ export async function playHalfLife(api, S) {
   const onEnd = (out) => resolve(out);
   api.on("hl_end", onEnd);
   let running = true;
+  let lastBeat = -1, lastT = 0;
   const tick = () => {
     if (!running) return;
     const t = (performance.now() - t0) / 1000;
     const n = Math.min(t / h.tau, halfLives);
     const mult = 2 ** n;
+    // sound: a beep at each doubling; background Geiger clicks at a steady 4 per
+    // second (a Poisson process, like the nucleus itself: they predict nothing)
+    if (Math.floor(n) > lastBeat) { lastBeat = Math.floor(n); sfx.hlTone(2 ** lastBeat); }
+    if (Math.random() < 4 * (t - lastT)) sfx.geiger();
+    lastT = t;
     $("hl-prize").textContent = eur(Math.floor(h.base_cents * mult));
     $("hl-fill").style.strokeDashoffset = 1 - n / halfLives;
     $("hl-math").innerHTML = `chance it lasted this long <b>${(100 / mult).toFixed(1)}%</b> × prize <b>${mult.toFixed(2)}×</b>
@@ -264,6 +279,7 @@ export async function playHalfLife(api, S) {
   if (decayed) {
     // the thought experiment, in order: decay, click, hammer, vial, cat
     $("hl-core").classList.add("decayed");
+    sfx.decay();
     $("hl-prize").textContent = eur(0);
     $("hl-math").innerHTML = `<div class="chain" id="chain"></div>`;
     for (const s of ["CLICK", "HAMMER", "VIAL", "DEAD_CAT"]) {
@@ -273,6 +289,7 @@ export async function playHalfLife(api, S) {
     m.querySelector("small").textContent = `The nucleus decayed after ${res.decayed_at.toFixed(2)} s. The prize is lost.`;
   } else {
     $("hl-core").innerHTML = art("CAT", "nucleus alive");
+    sfx.collect();
     const mult = res.win_cents / res.base_cents;
     $("hl-prize").textContent = eur(res.win_cents);
     $("hl-math").innerHTML = mult >= h.cap - 1e-9

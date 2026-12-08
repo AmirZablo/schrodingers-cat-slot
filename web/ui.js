@@ -2,7 +2,8 @@
 
 export const $ = (id) => document.getElementById(id);
 
-export const eur = (c) => "€" + (c / 100).toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const eur = (c) => (c < 0 ? "−€" : "€")
+  + (Math.abs(c) / 100).toLocaleString("en-IE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // Presentation speed: 1 for people. The headless test turns it down so it can
 // play hundreds of spins; outcomes never depend on it.

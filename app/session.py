@@ -47,6 +47,7 @@ class Session:
         self._night: Overnight | None = None
         self.tracker = Tracker(self.game, self.report)
         self._debug_meter = False
+        self.welcome: dict | None = None      # set by load(): what happened while you were away
 
     # ------------------------------------------------------------------ views
     def state(self) -> dict:
@@ -170,15 +171,31 @@ class Session:
     def night_step(self, n: int = 2_000) -> dict:
         if self._night is None:
             return {"error": "no night running"}
-        snap = self._night.step(n)
-        return {"progress": {"done": snap["done"], "total": snap["total"], "rtp_so_far": snap["rtp_so_far"]},
-                "pots_cents": snap["pots"], "finished": self._night.finished}
+        on = self._night
+        before = dict(on.stats.jackpot_drops)
+        snap = on.step(n)
+        st = on.stats
+        new_drops = [{"tier": t, "count": c - before.get(t, 0)} for t, c in st.jackpot_drops.items()
+                     if c > before.get(t, 0)]
+        return {"progress": {"done": snap["done"], "total": snap["total"], "rtp_so_far": snap["rtp_so_far"],
+                             "bonuses": st.triggers, "grands": st.grands, "max_wins": st.max_wins,
+                             "drops": dict(st.jackpot_drops)},
+                "new_drops": new_drops, "pots_cents": snap["pots"], "finished": on.finished}
 
     def night_finish(self) -> dict:
+        """End the night: when it is complete, or early ("come back early"),
+        keeping the spins played so far."""
         if self._night is None:
             return {"error": "no night running"}
-        summary = self._night.summary()
-        self.tracker.record_night(self._night.stats, summary)
+        on = self._night
+        if not on.finished:                   # stopped early: settle accrual and the last batch
+            on._accrue()
+            on.stats.close_batch()
+        summary = on.summary()
+        summary["requested"] = on.total_spins
+        summary["early"] = not on.finished
+        if on.done:
+            self.tracker.record_night(on.stats, summary)
         self._night = None
         return {"summary": summary, "state": self.state()}
 
@@ -193,6 +210,7 @@ class Session:
         # (a disconnect counts as collecting); saving does not end the round.
         hl = self._hl.collect(self.clock() - self._hl_t0).to_dict() if self._hl else None
         return json.dumps({"v": SAVE_VERSION, "version": self.cfg.raw["version"], "half_life_settle": hl,
+                           "saved_at": time.time(),
                            "world": self.world.to_dict(), "player": self.player.to_dict(),
                            "lab": self.lab.to_dict(), "deposits_cents": self.deposits_cents,
                            "bet_cents": self.bet_cents, "tracker": self.tracker.to_dict()})
@@ -202,6 +220,7 @@ class Session:
         d = json.loads(text)
         s = cls(**kw)
         if d.get("v") != SAVE_VERSION or d.get("version") != s.cfg.raw["version"]:
+            s.welcome = {"incompatible": True, "save_version": d.get("version")}
             return s                      # incompatible save: start fresh
         s.world = WorldState.from_dict(d["world"])
         s.player = PlayerState.from_dict(d["player"])
@@ -210,6 +229,7 @@ class Session:
         s.bet_cents = d["bet_cents"]
         if d.get("tracker"):
             s.tracker = Tracker.from_dict(s.game, s.report, d["tracker"])
+        s.welcome = {"saved_at": d.get("saved_at"), "half_life_settled": d.get("half_life_settle")}
         if d.get("half_life_settle"):
             res = HalfLifeResult(**{k: v for k, v in d["half_life_settle"].items() if k != "feature"})
             s.game.finish_half_life(s.player, res)
