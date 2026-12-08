@@ -3,7 +3,9 @@
 Usage:  python tools/build_strips.py [config/schrodinger.json]
 
 Layout rule (deterministic, so the same counts always give the same strips):
-  * BOX positions are kept together as stacks of `stack` symbols.
+  * A count may be a number (copies spread singly) or {"n": N, "stack": k}
+    (N copies placed as N/k stacks of k adjacent copies). BOX always uses the
+    stack size from its symbol definition.
   * Every other symbol is spread as evenly as possible around the reel: copy j of
     a symbol with n copies gets the key (j + phase) / n, with a golden-ratio phase
     per symbol, and units are laid out in key order (a low-discrepancy layout).
@@ -24,18 +26,25 @@ from pathlib import Path
 GOLDEN = (5 ** 0.5 - 1) / 2
 
 
-def layout(counts: dict[str, int], stack: int, rows: int, max_tries: int = 1000) -> list[str]:
+def parse_count(v) -> tuple[int, int]:
+    """Design entry -> (number of copies, stack size)."""
+    if isinstance(v, dict):
+        return int(v["n"]), int(v.get("stack", 1))
+    return int(v), 1
+
+
+def layout(counts: dict, stack: int, rows: int, max_tries: int = 1000) -> list[str]:
     for attempt in range(max_tries):
         units = []  # (key, [symbols])
-        for i, (sym, n) in enumerate(sorted(counts.items())):
+        for i, (sym, v) in enumerate(sorted(counts.items())):
+            n, size = parse_count(v)
+            if sym == "BOX":
+                size = stack
             if n <= 0:
                 continue
-            if sym == "BOX":
-                if n % stack:
-                    raise ValueError(f"BOX count {n} is not a multiple of the stack size {stack}")
-                size, n_units = stack, n // stack
-            else:
-                size, n_units = 1, n
+            if n % size:
+                raise ValueError(f"{sym}: count {n} is not a multiple of its stack size {size}")
+            n_units = n // size
             phase = ((i + 1) * GOLDEN + attempt * GOLDEN ** 2) % 1.0
             for j in range(n_units):
                 units.append(((j + phase) / n_units, [sym] * size))
@@ -55,14 +64,19 @@ def scatters_ok(strip: list[str], rows: int) -> bool:
     return min(gaps) >= rows
 
 
+def build_all(cfg: dict) -> dict[str, list[list[str]]]:
+    """All reel strips for a config dict, from its strip_design."""
+    stack = cfg["symbols"]["BOX"]["stack"]
+    rows = cfg["grid"]["rows"]
+    return {mode: [layout(c, stack, rows) for c in reels]
+            for mode, reels in cfg["strip_design"].items() if not mode.startswith("_")}
+
+
 def main(path: str = "config/schrodinger.json") -> None:
     path = Path(path)
     text = path.read_text()
     cfg = json.loads(text)
-    stack = cfg["symbols"]["BOX"]["stack"]
-    rows = cfg["grid"]["rows"]
-    strips = {mode: [layout(c, stack, rows) for c in reels]
-              for mode, reels in cfg["strip_design"].items() if not mode.startswith("_")}
+    strips = build_all(cfg)
 
     # rewrite only the reel_strips block, one reel per line
     lines = ['"reel_strips": {']

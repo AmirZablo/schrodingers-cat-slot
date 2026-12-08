@@ -45,8 +45,10 @@ class Report:
     ccdf: dict = field(default_factory=dict)          # x (bets) -> P(round win >= x)
     checks: dict = field(default_factory=dict)
 
+    round_pmf: object = None                          # capped round distribution (not serialised)
+
     def to_dict(self) -> dict:
-        return {k: v for k, v in self.__dict__.items()}
+        return {k: v for k, v in self.__dict__.items() if k != "round_pmf"}
 
 
 def _pmf_on_grid(win, prob, n=GRID):
@@ -172,9 +174,16 @@ def compute(cfg: GameConfig) -> Report:
 
     # ---------------- win distribution buckets and CCDF
     full = np.concatenate([capped, [p_cap]])
+    rep.round_pmf = full                                   # index i = win of i/10 bets; last = max win
     xs = np.concatenate([x, [cfg.max_win_x]])
+    body = xs < 1000                                       # "felt" volatility: without the rare top prizes
+    pb = full[body] / full[body].sum()
+    mb = float((xs[body] * pb).sum())
+    rep.stats["sd_excluding_1000x_plus"] = math.sqrt(float(((xs[body] - mb) ** 2 * pb).sum()))
+    rep.stats["p_1000x_plus"] = float(full[~body].sum())
     rep.buckets.append({"range": "no win", "p": float(capped[0])})
-    for lo, hi in zip(BUCKETS_X, BUCKETS_X[1:] + [None]):
+    edges = [b for b in BUCKETS_X if b < cfg.max_win_x] + [cfg.max_win_x]
+    for lo, hi in zip(edges, edges[1:] + [None]):
         sel = (xs > lo) if lo == 0 else (xs >= lo)
         if hi is not None:
             sel &= xs < hi
@@ -185,8 +194,8 @@ def compute(cfg: GameConfig) -> Report:
         rep.buckets.append({"range": label, "p": pr, "one_in": (1 / pr) if pr > 0 else None,
                             "rtp_share": float((xs[sel] * full[sel]).sum())})
     surv = np.cumsum(full[::-1])[::-1]
-    for xv in [0.1, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]:
-        rep.ccdf[str(xv)] = float(surv[int(round(xv * 10))])
+    for xv in sorted(set(np.round(np.logspace(-1, math.log10(cfg.max_win_x), 61), 1))):
+        rep.ccdf[str(xv)] = float(surv[min(len(surv) - 1, int(round(xv * 10)))])
 
     rep.ways_by_symbol = {s: [float(v) / 10 for v in terms] for s, terms in base_cf.ways_by_symbol.items()}
     return rep

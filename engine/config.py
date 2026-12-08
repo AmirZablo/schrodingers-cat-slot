@@ -82,12 +82,22 @@ class GameConfig:
         return 2 ** self.hl_cap_half_lives
 
 
+def _design_count(v) -> int:
+    """strip_design entry: a count, or {"n": count, "stack": size}."""
+    return int(v["n"]) if isinstance(v, dict) else int(v)
+
+
 def _frac(x) -> Fraction:
     return Fraction(str(x))
 
 
 def load_config(path: str | Path = DEFAULT_PATH) -> GameConfig:
-    raw = json.loads(Path(path).read_text())
+    """Load and validate a config file."""
+    return config_from_dict(json.loads(Path(path).read_text()))
+
+
+def config_from_dict(raw: dict) -> GameConfig:
+    """Validate a config held in memory (used by load_config and by the tuner)."""
     errors: list[str] = []
 
     def check(cond: bool, msg: str) -> None:
@@ -153,7 +163,7 @@ def load_config(path: str | Path = DEFAULT_PATH) -> GameConfig:
             check(not unknown, f"{mode} reel {r + 1}: unknown symbols {unknown}")
             ids = np.array([sym.get(s, -1) for s in strip], dtype=np.int64)
             strips[mode].append(ids)
-            design = {k: v for k, v in raw["strip_design"][mode][r].items() if v}
+            design = {k: n for k, n in ((k, _design_count(v)) for k, v in raw["strip_design"][mode][r].items()) if n}
             check(Counter(strip) == Counter(design),
                   f"{mode} reel {r + 1}: strip does not match strip_design counts (rebuild the strips)")
             check(r + 1 in wild_reels or symbols[wild] not in strip,

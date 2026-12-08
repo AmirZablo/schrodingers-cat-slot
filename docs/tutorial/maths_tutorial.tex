@@ -1,0 +1,702 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,textcomp,microtype}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,graphicx,caption,enumitem}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true,linkcolor=MidnightBlue,citecolor=MidnightBlue,urlcolor=MidnightBlue]{hyperref}
+\usepackage{cleveref}
+\usepackage[most]{tcolorbox}
+
+\newcommand{\euro}{\texteuro}
+\makeatletter
+\newcommand{\tabinput}[1]{\@@input #1 }  % expandable \input: safe inside tabular rows
+\makeatother
+\newcommand{\E}{\mathbb{E}}
+\renewcommand{\P}{\mathbb{P}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\RTP}{\mathrm{RTP}}
+\newcommand{\pay}{\pi}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}[section]
+\newtheorem{lemma}[proposition]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[proposition]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[proposition]{Remark}
+
+\newtcolorbox{inpractice}{colback=Apricot!8,colframe=Apricot!70!black,boxrule=0.5pt,
+  arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,title=In this game}
+
+\input{generated/numbers.tex}
+
+\title{\textbf{The Mathematics of a Slot Machine}\\[4pt]
+\large A worked tutorial on \emph{Schr\"odinger's Cat} (version \GameVersion)}
+\author{Amir}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A slot machine is a small, completely specified probability space: a handful of
+independent uniform random variables (the reel stops) and a deterministic payout
+rule. Everything a regulator or a game studio wants to know about it (the return
+to player, how often it pays, how volatile it is, how often the top prize can
+happen) is a functional of that space, and almost all of it can be computed
+\emph{exactly}. This tutorial derives every analytical result behind the game
+\emph{Schr\"odinger's Cat}: the factorisation of ways wins, mystery symbols as
+mixtures, an absorbing random walk (free spins), a finite Markov chain (Hold \&
+Win), a renewal process (progressive jackpots), and a martingale (the
+Half-Life crash game). It assumes undergraduate probability and linear algebra
+and no knowledge of the gambling industry. All numbers quoted are generated from
+the game's configuration by the accompanying code, so the text always describes
+the game as it is.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Setting the stage}
+%=====================================================================
+
+\subsection{What has to be computed}
+A player stakes a \emph{bet} $b$ and receives a random payout $X b$; we always
+measure payouts in multiples of the bet, so $X\ge 0$ is dimensionless.
+
+\begin{definition}[Return to player]
+The \emph{return to player} is $\RTP=\E[X]$: the long-run fraction of the money
+staked that is paid back. By the strong law of large numbers, the average payout
+over $n$ independent rounds converges to $\RTP$ almost surely.
+\end{definition}
+
+The \emph{house edge} is $1-\RTP$. Regulators require the RTP to be published
+and certified; studios design to a target ($96\%$ here). Besides the mean, a game
+is characterised by:
+\begin{itemize}[nosep]
+\item the \emph{hit frequency} $\P(X>0)$;
+\item the \emph{volatility}, i.e.\ the standard deviation $\sigma=\sqrt{\Var X}$;
+\item the \emph{tail}: the probability of large wins, and of the advertised maximum win.
+\end{itemize}
+The document that lists all of this for a game is called a \emph{PAR sheet}
+(``probability and accounting report'').
+
+\subsection{The probability space}
+The screen shows $5$ reels and $3$ rows. Reel $i$ is a cyclic list (a
+\emph{strip}) of $L_i$ symbols. A spin draws one \emph{stop} $U_i$ per reel,
+independently and uniformly on $\{0,\dots,L_i-1\}$; reel $i$ then shows the
+\emph{window} of the three consecutive symbols starting at $U_i$. All randomness
+of a spin is therefore in $(U_1,\dots,U_5)$, a uniform point of a finite set of
+size $\prod_i L_i$ (plus, in this game, one extra draw described in
+\cref{sec:box}). Any statistic of a spin is a finite weighted sum, so it can be
+computed exactly in rational arithmetic. The rest of this document is about
+doing that cleverly.
+
+\begin{inpractice}
+Base reel lengths: \ReelLengths. Free-spin reel lengths: \FSReelLengths. The
+base-game probability space (stops and box reveals) has \NumCombos{} equally
+likely points. Money is handled in integer cents; pays are integer multiples of
+$0.1$ bet.
+\end{inpractice}
+
+\begin{lemma}[Each strip position is seen three times]\label{lem:three}
+Let $n_i(s)$ be the number of copies of symbol $s$ on strip $i$, and $N_i(s)$ the
+number of copies visible in the window. Then $\E[N_i(s)] = 3\,n_i(s)/L_i$,
+whatever the arrangement of the strip.
+\end{lemma}
+\begin{proof}
+$N_i(s)=\sum_{r=0}^{2}\1\{\text{strip}_i[U_i+r]=s\}$. Each term has expectation
+$n_i(s)/L_i$ because $U_i+r$ is uniform on the strip.
+\end{proof}
+The \emph{mean} of a window count depends only on how many copies there are.
+Its \emph{distribution}, for instance $\P(N_i(s)=0)$, depends on how they are arranged
+(\cref{sec:stacks}). This simple fact is the main tool for tuning a game.
+
+%=====================================================================
+\section{The base game: 243 ways}
+%=====================================================================
+
+\subsection{The rule}
+Symbols are \emph{paying symbols} (four ``high'' and four ``low''), a \emph{wild}
+$W$ (reels 2--5 only), a \emph{scatter} $S$, a \emph{mystery box} $B$, and a
+non-paying meter symbol. For a paying symbol $s$, let
+\[
+c_i(s)=N_i(s)+N_i(W)\qquad(i=1,\dots,5)
+\]
+be the number of window cells on reel $i$ that count as $s$ (the box is dealt
+with in \cref{sec:box}). The \emph{run length} of $s$ is the number $k$ of
+consecutive reels, starting from reel 1, with $c_i(s)>0$. If $k\ge 3$ the
+symbol pays
+\[
+W_s=\pay_s(k)\prod_{i=1}^{k} c_i(s),
+\]
+where $\pay_s(k)$ is the pay per way from the paytable (\cref{tab:pay}) and the
+product counts the \emph{ways}: the number of left-to-right paths through
+matching cells. With three rows there are at most $3^5=243$ ways, hence the
+name. The spin's ways win is $W=\sum_s W_s$.
+
+\begin{table}[h]\centering
+\caption{Paytable: pay per way, in multiples of the bet.}\label{tab:pay}
+\begin{tabular}{lrrr}\toprule
+Symbol & 3 of a kind & 4 of a kind & 5 of a kind\\\midrule
+\tabinput{generated/paytable.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+Because the wild never appears on reel 1, every win contains at least one real
+symbol on reel 1. A wild on reel 1 would start a potential win for \emph{every}
+symbol at once and complicate both the rules and the maths.
+
+\subsection{The expected ways win factorises}
+The key observation is that the run-length condition can be written as a product
+of indicator functions, one per reel.
+
+\begin{proposition}[Factorisation]\label{prop:factor}
+Suppose the reels are independent. With $\pay_s(k)=0$ for $k<3$ and the
+convention $\1\{c_6(s)=0\}\equiv 1$,
+\begin{equation}\label{eq:factor}
+\E[W_s]=\sum_{k=3}^{5}\pay_s(k)\Bigl(\prod_{i=1}^{k}\E[c_i(s)]\Bigr)\,\P\bigl(c_{k+1}(s)=0\bigr).
+\end{equation}
+\end{proposition}
+\begin{proof}
+The run length equals $k$ exactly when $c_1,\dots,c_k>0$ and $c_{k+1}=0$. Since
+$\prod_{i\le k}c_i(s)$ is already zero unless $c_1,\dots,c_k>0$,
+\[
+W_s=\sum_{k=3}^{5}\pay_s(k)\Bigl(\prod_{i=1}^{k}c_i(s)\Bigr)\1\{c_{k+1}(s)=0\}.
+\]
+Each term is a product of functions of different reels; take expectations and use
+independence.
+\end{proof}
+
+By \cref{lem:three}, $\E[c_i(s)]=3\,(n_i(s)+n_i(W))/L_i$, and $\P(c_i(s)=0)$ is a
+count over the $L_i$ stops. So the whole expected ways win costs a few hundred
+arithmetic operations instead of a sum over $10^9$ outcomes.
+
+\subsection{The mystery box: conditioning on a shared draw}\label{sec:box}
+Boxes land as stacks of three. After the reels stop, \emph{every} box on the
+screen turns into the \emph{same} paying symbol $R$, drawn from fixed weights
+$\omega_r$ independently of the stops. (If no box is visible the draw has no
+effect; it is convenient to imagine it always happens.)
+
+The reels are now \emph{not} independent. Boxes on reels 1 and 3 reveal the same
+symbol, so their window counts are positively correlated, and
+\cref{prop:factor} cannot be applied directly. \emph{Conditionally} on $R=r$,
+however, the reels are independent again, with
+\[
+c_i(s\mid r)=N_i(s)+N_i(W)+\1\{s=r\}\,N_i(B).
+\]
+\begin{proposition}[Mystery symbols are mixtures]\label{prop:box}
+\[
+\E[W]=\sum_{r}\frac{\omega_r}{\sum_{r'}\omega_{r'}}\;\E[W\mid R=r],
+\]
+and each conditional expectation is given by \eqref{eq:factor} with the counts
+$c_i(s\mid r)$.
+\end{proposition}
+This is the law of total expectation. The same idea of conditioning on the
+shared randomness until what is left is independent is used throughout.
+
+\subsection{Scatters and the bonus trigger}
+Scatters pay anywhere: if $K$ scatters are visible the spin pays a fixed multiple
+of the bet, and $K\ge 3$ triggers the bonus. Scatters are spaced at least three
+positions apart on every strip, so $K_i\in\{0,1\}$ on each reel, with
+$\P(K_i=1)=3\,n_i(S)/L_i$ by \cref{lem:three}. The $K_i$ are independent (the box
+never reveals a scatter), so the law of $K=\sum_i K_i$ is a convolution, or
+equivalently has probability generating function
+\[
+\E\bigl[z^K\bigr]=\prod_{i=1}^{5}\bigl(1-p_i+p_i z\bigr),\qquad p_i=\P(K_i=1).
+\]
+\begin{inpractice}
+The bonus triggers once every \TriggerOneIn{} spins on average.
+\end{inpractice}
+
+\subsection{The full distribution, by enumeration}\label{sec:enum}
+Means are not enough: hit frequency, volatility and tail probabilities need the
+whole distribution of the spin win. We enumerate all stops and reveals, but
+cleverly.
+\begin{enumerate}[nosep]
+\item \emph{Compress each reel.} Different stops can produce the same vector
+$(c_i(s))_s$ and scatter count; keep each distinct state once, with a
+multiplicity.
+\item \emph{Group reels 1--3 by signature.} A win needs reels 1--3. Once they
+are fixed, the future of symbol $s$ depends only on $P_s=c_1c_2c_3(s)$, and the
+scatter total so far. All triples with the same \emph{signature}
+$\bigl((P_s)_s,K_1+K_2+K_3\bigr)$ behave identically on reels 4--5, so each
+signature is combined once with the joint states of reels 4--5.
+\end{enumerate}
+The result is the exact joint law of (spin win, scatter count) as integer
+counts. Its mean must coincide, \emph{as a rational number}, with
+\cref{prop:factor,prop:box}. It does, and the test suite checks this equality on
+every change.
+
+\begin{remark}[Hit frequency without the full distribution]
+A spin pays nothing iff no symbol has $c_1c_2c_3(s)>0$ \emph{and} $K<3$. The
+first event depends on reels 1--3 only, and $K$ splits into reels 1--3 and
+reels 4--5. So $\P(X=0)$ needs only an enumeration of reels 1--3 and a
+convolution. The tuning tool uses this shortcut.
+\end{remark}
+
+\subsection{Stacks: tuning by correlation}\label{sec:stacks}
+\Cref{lem:three} says the mean count does not depend on the arrangement. The
+probability of an empty window does. A block of $k$ adjacent copies overlaps the
+3-row window for exactly $k+2$ of the $L$ stops. If the blocks are far apart, so
+that no window touches two of them, then:
+\[
+\underbrace{\P(N(s)>0)=\frac{3n}{L}}_{\text{$n$ single copies}}
+\qquad\text{versus}\qquad
+\underbrace{\P(N(s)>0)=\frac{n}{3}\cdot\frac{5}{L}=\frac{5n}{3L}}_{\text{$n/3$ stacks of three}} .
+\]
+Both arrangements have $\E[N(s)]=3n/L$. Stacking cuts the chance of seeing the
+symbol at all by a factor $5/9$. It compensates by showing several copies when it
+does: the five overlapping stops show $1,2,3,2,1$ copies, on average $9/5$
+instead of $1$. Clustering keeps the density fixed and increases
+the probability of an empty window. Physically, it changes the correlations at
+fixed density. Its effect on the game:
+\begin{itemize}[nosep]
+\item the \textbf{hit frequency drops} (more spins see no low symbol on some reel);
+\item wins become \textbf{larger when they happen} (a window full of one symbol
+means $c_i=3$, three times the ways);
+\item the \textbf{RTP moves} through the $\P(c_{k+1}=0)$ factors in
+\eqref{eq:factor} and is then rebalanced with the paytable.
+\end{itemize}
+The low-paying symbols in this game are stacked in threes; this is the main
+reason the hit frequency is \HitFreq{} (1 in \HitOneIn{} spins).
+
+\begin{table}[h]\centering\small
+\caption{Base-game strip design: copies per reel (``3s'' = placed in stacks of 3).}
+\begin{tabular}{lccccc}\toprule
+Symbol & Reel 1 & Reel 2 & Reel 3 & Reel 4 & Reel 5\\\midrule
+\tabinput{generated/strips_base.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Nine Lives: an absorbing random walk}
+%=====================================================================
+When the bonus triggers, the box is opened: with probability $p_{\rm alive}=\Palive$
+the cat is alive and the player gets \emph{Nine Lives} free spins; otherwise the
+cat is dead and the player gets \emph{Hold \& Win} (\cref{sec:hw}).
+
+\subsection{The rule as a Markov chain}
+Free spins use their own strips (more wilds), and every win is multiplied by
+\FSmult. The player starts with $\ell_0=\StartLives$ lives. After each free spin
+with win $w$ and $k$ scatters,
+\[
+\ell\;\longmapsto\;\min\bigl(\ell_{\max},\;\ell+\Delta\bigr),\qquad
+\Delta=k-\1\{w=0\},\qquad \ell_{\max}=\MaxLives,
+\]
+and the feature ends when $\ell=0$. A losing spin costs a life, each scatter
+gives one back, and the counter cannot exceed nine.
+
+Free spins are independent and identically distributed (i.i.d.), so the lives
+form a Markov chain on $\{0,1,\dots,9\}$, absorbed at $0$. The step law
+$\P(\Delta=\delta)$ is read off the exact joint law of (win, scatters) for one free
+spin (\cref{sec:enum}). Since $\Delta\ge-1$, the chain cannot jump over $0$: it
+is absorbed exactly at $0$.
+
+\subsection{Expected length: the fundamental matrix}
+Let $Q$ be the $9\times9$ transition matrix restricted to the transient states
+$\{1,\dots,9\}$ and $n_\ell=\E[N\mid \ell_0=\ell]$ the expected number of free spins.
+Conditioning on the first spin gives $n_\ell = 1+\sum_{\ell'}Q_{\ell\ell'}n_{\ell'}$, i.e.
+\[
+(I-Q)\,n=\mathbf{1}\qquad\Longrightarrow\qquad n=(I-Q)^{-1}\mathbf{1}.
+\]
+$(I-Q)^{-1}=\sum_{m\ge0}Q^m$ is the \emph{fundamental matrix}: entry $(\ell,\ell')$
+is the expected number of visits to $\ell'$ starting from $\ell$. The series
+converges because from any state the chain can reach $0$ in at most nine
+losing spins, so $Q^9$ has row sums $<1$. We solve this $9\times9$ system in
+exact rational arithmetic.
+
+\subsection{Expected win: Wald's identity}
+\begin{proposition}[Wald]\label{prop:wald}
+Let $w_1,w_2,\dots$ be the i.i.d.\ free-spin wins and $N$ the number of free spins.
+Then $\E\bigl[\sum_{j=1}^{N}w_j\bigr]=\E[N]\,\E[w_1]$.
+\end{proposition}
+\begin{proof}
+Write the sum as $\sum_{j\ge1}w_j\1\{N\ge j\}$. The event $\{N\ge j\}$ depends only
+on the first $j-1$ spins, so it is independent of $w_j$. Taking expectations
+term by term (all terms are non-negative):
+$\sum_j\E[w_j]\P(N\ge j)=\E[w_1]\sum_j\P(N\ge j)=\E[w_1]\E[N]$.
+\end{proof}
+Note that $N$ \emph{does} depend on the wins (a losing spin costs a life), so
+this is not a trivial ``independent number of terms'' statement. What matters is
+that $N$ is a stopping time.
+
+\subsection{Criticality: why this feature is delicate}
+Ignore the cap at nine lives. The counter is then a random walk with i.i.d.\ steps
+$\Delta_j$ and drift $\mu=\E[\Delta]$. Because downward steps are exactly $-1$,
+the walk hits $0$ exactly, with no overshoot. Applying Wald's identity to the
+steps gives $0=\E[\ell_N]=\ell_0+\mu\,\E[N]$, i.e.
+\[
+\E[N]=\frac{\ell_0}{|\mu|}\qquad(\mu<0).
+\]
+As $\mu\to0^-$ the expected length diverges like $1/|\mu|$, the analogue of
+critical slowing down. A small change in the free-spin hit rate therefore makes a
+large change in the feature's value, which is why its tuning must be exact.
+The cap at nine lives removes the long upward excursions and keeps the chain
+finite even for $\mu\ge0$ (\cref{fig:nl}).
+
+\begin{inpractice}
+A free spin pays with probability \NLpwin; the drift is $\mu=\NLdrift$ lives per
+spin. Exact expected length: \NLspins{} spins (the uncapped formula would give
+\NLuncapped). Expected feature win: \NLev{} times the bet.
+\end{inpractice}
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.62\linewidth]{generated/fig_ninelives.pdf}
+\caption{Expected number of free spins against the drift $\mu$, varying the
+free-spin hit rate with the scatter rate fixed (log scale). The dashed curve is
+the uncapped walk $\ell_0/|\mu|$, which diverges at $\mu=0$. The solid curve is
+the exact chain with the cap at nine lives. Scatters are rare in free spins, so
+the lives counter seldom reaches the cap and the two curves coincide at negative
+drift. They separate only near $\mu=0$, where the uncapped walk diverges and the
+capped chain stays finite.}\label{fig:nl}
+\end{figure}
+
+\subsection{The full distribution: characteristic functions}
+Let $S$ be the total feature win and $\varphi_\ell(t)=\E[e^{itS}\mid\ell_0=\ell]$, with
+$\varphi_0\equiv1$. Conditioning on the first spin (``first-step analysis''),
+\[
+\varphi_\ell(t)=\sum_{\delta}A_\delta(t)\,\varphi_{\min(9,\ell+\delta)}(t),\qquad
+A_\delta(t)=\E\bigl[e^{itw}\,\1\{\Delta=\delta\}\bigr].
+\]
+For every frequency $t$ this is a $9\times9$ linear system in
+$(\varphi_1(t),\dots,\varphi_9(t))$. At $t=0$ it reduces to $(I-Q)$, and it stays
+invertible because $|A_\delta(t)|\le A_\delta(0)$. All wins are integer multiples
+of $0.1$ bet, so we work on a grid of $2^{20}$ points and use the discrete
+Fourier transform. Each $A_\delta$ is an FFT of a known distribution, we solve one
+small system per frequency, and an inverse FFT of $\varphi_{9}$ gives the
+distribution of $S$. The only approximation is aliasing: probability beyond the
+grid ($10^5$ bets) would wrap around. The code reports the lost mass, and the
+mean of the result matches $\E[N]\E[w]$ to about $10^{-11}$.
+
+%=====================================================================
+\section{Hold \& Win: a finite Markov chain}\label{sec:hw}
+%=====================================================================
+\subsection{The rule}
+The grid has 15 cells. The feature starts with \HWstart{} coins on random cells
+and \HWrespinsRule{} respins. On each respin, every empty cell independently
+receives a coin with probability $q=\HWq$. If at least one coin lands, the
+respin counter resets to 3; otherwise it decreases by one. The feature ends when
+the counter reaches 0 or the grid is full. Coin values are i.i.d.\ multiples of
+the bet. Filling all 15 cells also pays the \emph{Grand}, \Grand{} times the bet.
+
+\subsection{The chain}
+Because all cells are alike, the state is just $(f,r)$: cells filled and respins
+left. From a transient state ($f<15$, $r\ge1$), with $e=15-f$ empty cells, the
+number of new coins is $M\sim\mathrm{Binomial}(e,q)$ and
+\[
+(f,r)\to\begin{cases}(f+M,\,3)& M\ge1,\\ (f,\,r-1) & M=0.\end{cases}
+\]
+$f$ never decreases, and when it stays the same $r$ strictly decreases. Hence
+the chain is \emph{acyclic}: processing states in increasing $f$ and decreasing
+$r$, the probability of each state is final once it is reached. One forward
+pass, in exact rational arithmetic, gives the absorption law
+$\pi_f=\P(F=f)$ of the final number of coins, and the expected number of
+respins (expected visits to transient states).
+
+\subsection{The win: a compound sum}
+Coin values $V_j$ are independent of where and when coins land, so the feature win
+\[
+Y=\sum_{j=1}^{F}V_j+G\,\1\{F=15\}
+\]
+is a compound sum with a random but independent number of terms. Hence
+\[
+\E[Y]=\E[F]\,\E[V]+G\,\pi_{15},\qquad
+\P(Y=y)=\sum_{f}\pi_f\;\P\Bigl(\textstyle\sum_{j\le f}V_j=y-G\1\{f=15\}\Bigr),
+\]
+the second being a mixture of convolution powers of the coin distribution.
+
+\subsection{Why the Grand is so sensitive to $q$}
+To fill the grid, the last few cells must each be hit before three consecutive
+empty respins. With $e$ empty cells, one respin lands nothing with probability
+$(1-q)^e$. For the last cell ($e=1$) the chance of being filled before the
+counter runs out is $1-(1-q)^3\approx3q$. Every one of the last several cells
+contributes such a factor, so for small $q$, $\pi_{15}$ behaves like a
+\emph{high power} of $q$. \Cref{fig:grand} shows the exact odds and the local
+exponent $d\log\pi_{15}/d\log q$: a 25\% change in $q$ changes the Grand odds by a
+factor of several.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.95\linewidth]{generated/fig_grand.pdf}
+\caption{Left: Hold \& Win bonuses per Grand as a function of the coin chance
+$q$ (exact). Right: the local power-law exponent. The dashed line is this game.}
+\label{fig:grand}
+\end{figure}
+
+\begin{inpractice}
+Expected final coins \HWcoins, expected respins \HWrespins, expected feature win
+\HWev{} times the bet. The Grand happens once in \HWgrandOneIn{} Hold \& Win bonuses.
+\end{inpractice}
+
+%=====================================================================
+\section{Putting the round together}
+%=====================================================================
+\subsection{The bonus as a mixture}
+The bonus is Nine Lives with probability $p=p_{\rm alive}$ and Hold \& Win
+otherwise, so its law is the mixture $p\,\mathcal{L}(S)+(1-p)\,\mathcal{L}(Y)$ and,
+by the law of total variance,
+\[
+\Var(\text{bonus})=p\Var S+(1-p)\Var Y+p(1-p)\bigl(\E S-\E Y\bigr)^2 .
+\]
+The last term is the extra volatility created by the random choice of feature.
+It is largest at $p=\tfrac12$, which is the value used here: in the thought
+experiment the box stays closed for exactly one half-life.
+
+\begin{inpractice}
+Expected bonus value: \BonusEV{} times the bet.
+\end{inpractice}
+
+\subsection{The round and the max-win cap}
+A paid round is $X=W_{\rm base}+\1\{K\ge3\}\cdot\text{bonus}$, and the bonus is
+independent of the base spin given that it triggered. With $f_0$ the law of the
+base win on $\{K<3\}$ and $f_1$ on $\{K\ge3\}$ (both sub-probabilities),
+\[
+\mathcal{L}(X)=f_0+f_1*\mathcal{L}(\text{bonus}),
+\]
+one more FFT convolution. The game caps the round at $M=\MaxWinX$ bets: the paid
+amount is $\min(X,M)$, and the RTP loses $\E[(X-M)^+]$.
+
+\begin{table}[h]\centering
+\caption{RTP breakdown (exact; percentages of the amount staked).}
+\begin{tabular}{lr}\toprule Component & RTP\\\midrule
+\tabinput{generated/rtp_table.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+Computed in exact rational arithmetic, the uncapped total is
+$\RTP=\ExactRTP$. The exact fraction, whose denominator has \ExactRTPdigits{}
+digits, is stored in the calculator's report.
+
+\subsection{Volatility and what it means for a player}
+Over $n$ independent rounds the player's net result, in bets, is
+$\sum_{j\le n}(X_j-1)$, with mean $n(\RTP-1)$ and variance $n\sigma^2$. By the
+central limit theorem, about 90\% of sessions of $n$ spins end within
+\[
+n(\RTP-1)\pm z_{0.95}\,\sigma\sqrt n,\qquad z_{0.95}=1.645 .
+\]
+The industry calls $\mathrm{VI}=z_{0.95}\,\sigma$ the \emph{volatility index}.
+The same formula explains why simulation alone is not enough to certify a game:
+estimating the RTP to $\pm\varepsilon$ with 95\% confidence takes
+$n\approx(1.96\,\sigma/\varepsilon)^2$ spins, which for $\sigma\approx\SigmaRound$
+and $\varepsilon=0.1\%$ is of the order of $10^{8}$--$10^{9}$ spins.
+
+\paragraph{Volatility the player does not feel.} $\sigma$ is very sensitive to
+rare, huge wins: a prize $x$ with probability $p$ contributes about $p\,x^2$ to
+the variance. In this game, wins of $1000\times$ or more happen once in
+\TopOneIn{} rounds but account for about \TopVarShare{} of the variance. Without
+them the standard deviation would be $\SigmaBody$. A player's session is almost
+never touched by such an event, so the session distribution (chance of finishing
+ahead, median result, 10--90\% range) is set by the body of the distribution.
+Changing the top prize from $2500\times$ to $5000\times$ moves the VI from about
+$11$ to $16$ and leaves every one of those session statistics unchanged.
+Headline VI and perceived volatility are therefore different things, and a PAR
+sheet should report both.
+
+\begin{inpractice}
+$\sigma=\SigmaRound$ bets per round, $\mathrm{VI}=\VI$. Wins below the stake (which
+UK rules forbid celebrating as wins) occur on \BelowStake{} of rounds. The
+\MaxWinX$\times$ maximum win has probability \MaxWinOdds{} per round.
+\end{inpractice}
+
+\begin{table}[h]\centering\small
+\caption{Distribution of the round win (base game + bonus, capped).}
+\begin{tabular}{lrrr}\toprule
+Win (multiples of bet) & Probability & 1 in & Share of RTP\\\midrule
+\tabinput{generated/buckets.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.6\linewidth]{generated/fig_ccdf.pdf}
+\caption{Exact tail of the round win, $\P(X\ge x)$, on log--log axes.}
+\end{figure}
+
+%=====================================================================
+\section{Progressive jackpots: a renewal process}
+%=====================================================================
+\subsection{Must-drop-by mechanics}
+There are three pots, Mini, Minor and Major, shared by all players. Each pot $j$
+has a \emph{seed} $S$, a \emph{cap} $C$ and a \emph{contribution rate} $c$.
+\begin{itemize}[nosep]
+\item When the pot (re)starts at $S$, a hidden threshold $T$ is drawn uniformly
+on $[S,C]$.
+\item Every spin with bet $b$ adds $cb$ to the pot.
+\item The pot drops on the spin that takes it to $T$ or beyond, and the winner is
+paid $T$. Any excess over $T$ is carried into the next pot, so no money is lost.
+\end{itemize}
+The pot is guaranteed to drop before reaching $C$, hence ``must drop by''.
+
+\subsection{The chance of a drop is proportional to the bet}
+\begin{proposition}
+At pot level $J$ (so we know $T>J$), a spin with bet $b$ makes the pot drop with probability
+\[
+\P(T\le J+cb\mid T>J)=\frac{cb}{C-J}\qquad(J+cb\le C).
+\]
+\end{proposition}
+\begin{proof}
+Given $T>J$, the threshold is uniform on $(J,C]$, and the drop happens iff $T$
+falls in the interval $(J,J+cb]$, of length $cb$.
+\end{proof}
+Two consequences. First, the chance is \emph{proportional to the bet}, so every
+euro staked buys the same chance, which is what fairness across stakes requires.
+Second, the \emph{hazard rate} $cb/(C-J)$ rises as the pot grows and diverges at
+the cap. This is the opposite of radioactive decay, whose hazard is constant
+(memoryless).
+
+\subsection{RTP of a pot: the renewal-reward theorem}
+Successive pots (``cycles'') are independent and identically distributed. In one
+cycle the pot pays $\E[T]=(S+C)/2$ and collects $\E[T]-S=(C-S)/2$ in
+contributions, which correspond to $(C-S)/(2c)$ in stakes. The renewal-reward
+theorem says the long-run ratio of payout to stake is the ratio of the per-cycle
+expectations:
+\[
+\RTP_{\rm pot}=\frac{(S+C)/2}{(C-S)/(2c)}=c\,\frac{S+C}{C-S}.
+\]
+The RTP exceeds $c$ because the operator funds the seed of every new pot.
+Carrying the excess over $T$ into the next pot changes nothing in the long run:
+money is conserved (total paid $+$ current pots $=$ seeds $+$ contributions,
+which the test suite checks exactly), so cumulative contributions differ from
+$\sum(T_k-S)$ by at most one pot.
+
+\begin{table}[h]\centering
+\caption{Jackpot parameters and long-run values.}
+\begin{tabular}{lrrrrr}\toprule
+Pot & Seed & Cap & Contribution & RTP & Staked between drops\\\midrule
+\tabinput{generated/jackpots.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+\subsection{State dependence}
+The \emph{conditional} return of the next spin, given the pot level $J$, is
+approximately
+\[
+\frac{cb}{C-J}\cdot\frac{J}{b}=\frac{cJ}{C-J},
+\]
+which grows without bound as $J\to C$. A player who only plays when a pot is
+near its cap gets a higher return than the published long-run value. This is
+inherent to every growing jackpot. The industry accepts it, and the PAR sheet
+discloses it.
+
+%=====================================================================
+\section{The Geiger meter and the Half-Life game: a martingale}
+%=====================================================================
+\subsection{The average-bet rule}
+Each meter symbol stores the bet of the spin on which it landed. When the meter
+holds $N_m=\MeterN$ clicks it triggers \emph{Half-Life}, played at the average
+stored bet $\bar b=\frac1{N_m}\sum_{i=1}^{N_m}b_i$ with base prize
+$B=\HLbase\,\bar b$.
+
+\begin{proposition}[The meter's RTP does not depend on how the player bets]
+Let $\kappa$ be the expected number of clicks per spin and suppose the expected
+Half-Life payout is $B$ under any strategy (\cref{prop:fair}). Then each spin at
+bet $b$ adds, in expectation, $\kappa\,\HLbase\,b/N_m$ to the meter's future
+payout. The meter's RTP is $\kappa\cdot\HLbase/N_m$ for every betting strategy,
+including bets that change in response to the meter.
+\end{proposition}
+\begin{proof}
+The expected payout of a full meter is $\HLbase\,\bar b=\sum_i \HLbase\,b_i/N_m$, a
+sum over clicks of a quantity proportional to each click's own bet. The bet $b_t$
+of spin $t$ is chosen before the spin, and the number of clicks the spin
+produces does not depend on the bet (the strips are the same for every bet).
+Hence $\E[\text{clicks}_t\,b_t]=\kappa\,\E[b_t]$, and summing over spins the
+expected meter payout per unit staked is $\kappa\,\HLbase/N_m$.
+\end{proof}
+Paying at the \emph{current} bet instead would let a player fill the meter at
+the minimum bet and collect at the maximum. The average-bet rule closes that
+loophole.
+
+\begin{inpractice}
+$\kappa=\HLclicks$ clicks per spin, so the meter fills every \HLfill{} spins on
+average, worth \RTPhalfLife{} of RTP.
+\end{inpractice}
+
+\subsection{Half-Life: a fair crash game}
+The prize on offer at time $t$ is $\Pi(t)=B\,2^{t/\tau}$: it doubles every
+half-life $\tau=\HLtau$\,s. The nucleus decays at a hidden exponential time $T$
+with the same half-life, $\P(T>t)=2^{-t/\tau}$. The player may collect at any
+time before $T$; if the nucleus decays first, the prize is lost. At
+$t_{\rm cap}=\HLcapHalfLives\,\tau$ the prize ($\HLcap\,B$) is collected
+automatically.
+
+\begin{proposition}[Every strategy has the same expected payout]\label{prop:fair}
+Let $Z_t=\Pi(t)\,\1\{T>t\}$ be the amount the player would receive by collecting
+at time $t$. Then $(Z_t)$ is a martingale with respect to what the player
+observes, and for every collection strategy $\sigma$ (a stopping time with
+$\sigma\le t_{\rm cap}$), $\E[Z_\sigma]=B$.
+\end{proposition}
+\begin{proof}
+For $s<t$, given the history up to time $s$: if the nucleus has decayed, both
+sides are $0$. Otherwise, by memorylessness,
+\[
+\E[Z_t\mid\mathcal F_s]=\Pi(t)\,\P(T>t\mid T>s)=B\,2^{t/\tau}\,2^{-(t-s)/\tau}=B\,2^{s/\tau}=Z_s .
+\]
+$\sigma$ is bounded by $t_{\rm cap}$, so the optional stopping theorem applies and
+$\E[Z_\sigma]=\E[Z_0]=B$.
+\end{proof}
+The choice therefore changes only the variance. Collecting at multiplier $m$
+pays $mB$ with probability $1/m$, giving variance $B^2(m-1)$.
+
+\begin{remark}[Why the cap is essential]
+Without the cap, consider the strategy ``never collect''. The nucleus eventually
+decays with probability one, so the payout is $0$, not $B$. Optional stopping
+fails because $\sigma=\infty$ is unbounded and $(Z_t)$ is not uniformly
+integrable: $\E[Z_t]=B$ for all $t$, yet $Z_t\to0$ almost surely. This is the
+same phenomenon as the doubling strategy at roulette. The cap makes every
+strategy stop by a bounded time. It is what makes the game fair, not just a
+limit on the payout. It also tames the tail: the multiplier reached at decay,
+$2^{T/\tau}$, satisfies $\P(2^{T/\tau}>m)=1/m$, a Pareto law with exponent 1,
+whose mean is infinite.
+\end{remark}
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.6\linewidth]{generated/fig_halflife.pdf}
+\caption{The prize doubles and the survival probability halves every half-life,
+so the expected payout of collecting at any fixed time is constant.}
+\end{figure}
+
+%=====================================================================
+\section{Bonus Buy}
+%=====================================================================
+In markets that allow it, the player may pay a price $P$ (in bets) to enter the
+bonus directly. The price is chosen so that the purchase has the game's target
+return $\rho$:
+\[
+P=\frac{\E[\min(\text{bonus},M)]}{\rho}.
+\]
+\begin{inpractice}
+Price \BuyPrice{} times the bet, giving an RTP of \BuyRTP{} (the price is rounded
+to $0.1$ bet so that it is a whole number of cents at every stake).
+\end{inpractice}
+
+%=====================================================================
+\section{How the results are verified}
+%=====================================================================
+\begin{enumerate}[nosep]
+\item \textbf{Two exact methods.} The base-game and free-spin means from
+\cref{prop:factor,prop:box} equal the full enumeration of
+\cref{sec:enum} as rational numbers, not just to floating-point precision.
+\item \textbf{Independent implementations.} The game engine (which the player
+uses) and the calculator share only the configuration file. Simulating the engine
+and comparing each RTP component with its exact value, in units of the standard
+error, tests both. With $10^6$ spins every component agreed within $1.5$ standard
+errors.
+\item \textbf{Rule tests.} Every rule above (ways counting, box reveal, lives
+update, respin reset, jackpot boundary $T\le J+cb$, money conservation, the
+martingale property for several strategies) has an automated test.
+\end{enumerate}
+
+\appendix
+\section{Free-spin strip design}
+\begin{table}[h]\centering\small
+\begin{tabular}{lccccc}\toprule
+Symbol & Reel 1 & Reel 2 & Reel 3 & Reel 4 & Reel 5\\\midrule
+\tabinput{generated/strips_fs.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+\end{document}

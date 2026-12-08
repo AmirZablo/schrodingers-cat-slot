@@ -53,9 +53,12 @@ def test_config_loads(cfg):
 
 def test_config_rejects_wild_on_reel_1(cfg, tmp_path):
     raw = copy.deepcopy(cfg.raw)
-    raw["reel_strips"]["base"][0][0] = "WILD"
-    raw["strip_design"]["base"][0]["WILD"] = 1
-    raw["strip_design"]["base"][0]["BEAKER"] -= 1
+    design = raw["strip_design"]["base"][0]
+    donor = next(s for s, v in design.items() if isinstance(v, int) and v > 1 and s not in ("SCAT", "BOX"))
+    i = raw["reel_strips"]["base"][0].index(donor)
+    raw["reel_strips"]["base"][0][i] = "WILD"
+    design["WILD"] = 1
+    design[donor] -= 1
     with pytest.raises(ConfigError, match="WILD is not allowed"):
         load_config(write_cfg(tmp_path, raw))
 

@@ -4,3 +4,9 @@ __pycache__/
 .pytest_cache/
 reports/
 *.xlsx
+docs/tutorial/*.aux
+docs/tutorial/*.log
+docs/tutorial/*.out
+docs/tutorial/*.toc
+docs/tutorial/*.fls
+docs/tutorial/*.fdb_latexmk

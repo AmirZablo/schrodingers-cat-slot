@@ -28,7 +28,7 @@ def main(path: str = str(DEFAULT_PATH)) -> None:
     print(f"  wins below the stake       {s['p_win_below_stake']:.4f}")
     print(f"  bonus trigger              1 in {s['bonus_trigger_1_in']:.1f}")
     print(f"  standard deviation         {s['sd_round_bets']:.2f} bets   VI(90%) = {s['volatility_index_90']:.2f}")
-    print(f"  max win (10,000x)          1 in {s['max_win_1_in']:.3g}")
+    print(f"  max win ({cfg.max_win_x:,}x)           1 in {s['max_win_1_in']:.3g}")
     f = rep.features
     nl, hw = f["nine_lives"], f["hold_and_win"]
     print("\nFeatures")

@@ -1,45 +1,40 @@
 {
  "game": "Schrodinger's Cat",
- "version": "0.2.0",
- "status": "DRAFT - numbers are starting values, to be tuned by the exact calculator (step 3)",
+ "version": "0.3.0",
+ "status": "TUNED by tools/tuning_session.py - verify with python -m calculator",
  "currency": "EUR",
- "bets_eur": [0.10, 0.20, 0.50, 1.00, 2.00, 5.00],
+ "bets_eur": [0.1, 0.2, 0.5, 1.0, 2.0, 5.0],
  "grid": {"reels": 5, "rows": 3, "mode": "ways_243", "pays": "left_to_right"},
-
  "symbols": {
-  "WILD":   {"type": "wild",    "name": "Wave function (psi)", "allowed_reels": [2, 3, 4, 5]},
-  "SCAT":   {"type": "scatter", "name": "Observer's eye"},
-  "BOX":    {"type": "mystery", "name": "Box (superposition)", "stack": 3},
-  "CLICK":  {"type": "meter",   "name": "Geiger click"},
-  "CAT":    {"type": "pay", "tier": "high", "name": "Cat"},
-  "VIAL":   {"type": "pay", "tier": "high", "name": "Poison vial"},
+  "WILD": {"type": "wild", "name": "Wave function (psi)", "allowed_reels": [2, 3, 4, 5]},
+  "SCAT": {"type": "scatter", "name": "Observer's eye"},
+  "BOX": {"type": "mystery", "name": "Box (superposition)", "stack": 3},
+  "CLICK": {"type": "meter", "name": "Geiger click"},
+  "CAT": {"type": "pay", "tier": "high", "name": "Cat"},
+  "VIAL": {"type": "pay", "tier": "high", "name": "Poison vial"},
   "HAMMER": {"type": "pay", "tier": "high", "name": "Hammer"},
-  "ATOM":   {"type": "pay", "tier": "high", "name": "Decaying atom"},
-  "BEAKER": {"type": "pay", "tier": "low",  "name": "Beaker"},
-  "MAGNET": {"type": "pay", "tier": "low",  "name": "Magnet"},
-  "PRISM":  {"type": "pay", "tier": "low",  "name": "Prism"},
-  "COIL":   {"type": "pay", "tier": "low",  "name": "Coil"}
+  "ATOM": {"type": "pay", "tier": "high", "name": "Decaying atom"},
+  "BEAKER": {"type": "pay", "tier": "low", "name": "Beaker"},
+  "MAGNET": {"type": "pay", "tier": "low", "name": "Magnet"},
+  "PRISM": {"type": "pay", "tier": "low", "name": "Prism"},
+  "COIL": {"type": "pay", "tier": "low", "name": "Coil"}
  },
-
  "paytable": {
   "_unit": "tenths of the total bet, per way, for [3, 4, 5] of a kind",
-  "CAT":    [10, 30, 100],
-  "VIAL":   [8, 20, 60],
-  "HAMMER": [6, 15, 40],
-  "ATOM":   [5, 10, 30],
-  "BEAKER": [3, 6, 15],
-  "MAGNET": [3, 5, 12],
-  "PRISM":  [2, 4, 10],
-  "COIL":   [2, 4, 10]
+  "CAT": [10, 40, 100],
+  "VIAL": [8, 25, 60],
+  "HAMMER": [6, 15, 50],
+  "ATOM": [5, 10, 30],
+  "BEAKER": [3, 8, 20],
+  "MAGNET": [3, 6, 15],
+  "PRISM": [2, 4, 10],
+  "COIL": [1, 2, 5]
  },
-
  "scatter_pays_x_bet": {"3": 2, "4": 10, "5": 50},
-
  "box_reveal": {
   "_rule": "after the reels stop, every BOX on the grid opens to the same paying symbol, drawn with these weights",
   "weights": {"CAT": 1, "VIAL": 2, "HAMMER": 3, "ATOM": 4, "BEAKER": 6, "MAGNET": 6, "PRISM": 7, "COIL": 7}
  },
-
  "bonus": {
   "trigger_scatters": 3,
   "p_alive": 0.5,
@@ -50,69 +45,189 @@
    "multiplier": 2
   },
   "hold_and_win": {
-   "_rule": "start_coins placed on random cells; each respin every empty cell gets a coin independently with p_coin_per_cell; a new coin resets respins; filling all 15 cells adds the Grand",
+   "_rule": "start_coins placed on random cells; each respin every empty cell gets a coin independently with p_coin_per_cell; a new coin resets respins; filling all 15 cells pays the Grand, which equals the max win (the round is capped at max_win_x_bet)",
    "start_coins": 5,
    "respins": 3,
-   "p_coin_per_cell": 0.07,
-   "coin_value_weights_x_bet": {"1": 40, "2": 25, "3": 15, "5": 10, "10": 7, "25": 3},
-   "grand_x_bet": 2000
+   "p_coin_per_cell": 0.0475,
+   "coin_value_weights_x_bet": {"1": 251, "2": 249, "3": 151, "5": 129, "10": 120, "25": 70, "50": 30},
+   "grand_x_bet": 5000
   },
-  "bonus_buy": {"enabled": true, "target_rtp": 0.96, "_price": "computed by the exact calculator: E[bonus win] / target_rtp"}
+  "bonus_buy": {
+   "enabled": true,
+   "target_rtp": 0.96,
+   "_price": "computed by the exact calculator: E[bonus win] / target_rtp"
+  }
  },
-
  "meter": {
   "_rule": "personal to the player; each CLICK stores the bet it landed on; when full, Half-Life is played at the average stored bet",
-  "clicks_to_fill": 100
+  "clicks_to_fill": 93
  },
-
  "half_life": {
   "_rule": "prize = base * 2^(t / half_life); nucleus decays at an exponential time with the same half-life; collect any time; auto-collect at the cap; disconnect = collect",
   "base_prize_x_avg_bet": 10,
   "half_life_seconds": 1.5,
   "cap_half_lives": 8
  },
-
  "jackpots": {
   "_rule": "must drop by: hidden threshold ~ Uniform[seed, cap] drawn at each reset; drops on the spin whose contribution crosses it; pots tracked in micro-euros, paid rounded down to the cent",
-  "MINI":  {"seed_eur": 20,   "cap_eur": 60,   "contribution": 0.015},
-  "MINOR": {"seed_eur": 100,  "cap_eur": 400,  "contribution": 0.006},
+  "MINI": {"seed_eur": 20, "cap_eur": 60, "contribution": 0.015},
+  "MINOR": {"seed_eur": 100, "cap_eur": 400, "contribution": 0.006},
   "MAJOR": {"seed_eur": 1000, "cap_eur": 5000, "contribution": 0.013}
  },
-
- "max_win_x_bet": 10000,
-
+ "max_win_x_bet": 5000,
  "strip_design": {
   "_note": "symbol counts per reel: the design input. tools/build_strips.py turns these into reel_strips below. BOX counts are positions (one stack of 3 = 3).",
   "base": [
-   {"SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 4, "HAMMER": 4, "ATOM": 5, "BEAKER": 7, "MAGNET": 7, "PRISM": 7, "COIL": 8},
-   {"WILD": 2, "SCAT": 2, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 3, "HAMMER": 4, "ATOM": 4, "BEAKER": 7, "MAGNET": 7, "PRISM": 7, "COIL": 7},
-   {"WILD": 2, "SCAT": 2, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 3, "HAMMER": 4, "ATOM": 4, "BEAKER": 7, "MAGNET": 7, "PRISM": 7, "COIL": 7},
-   {"WILD": 2, "SCAT": 2, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 3, "HAMMER": 4, "ATOM": 4, "BEAKER": 7, "MAGNET": 7, "PRISM": 7, "COIL": 7},
-   {"WILD": 2, "SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 4, "HAMMER": 4, "ATOM": 4, "BEAKER": 7, "MAGNET": 7, "PRISM": 7, "COIL": 7}
+   {
+    "SCAT": 1,
+    "BOX": 3,
+    "CLICK": 1,
+    "CAT": 6,
+    "VIAL": 6,
+    "HAMMER": 6,
+    "ATOM": 6,
+    "BEAKER": {"n": 6, "stack": 3},
+    "MAGNET": {"n": 9, "stack": 3},
+    "PRISM": {"n": 3, "stack": 3},
+    "COIL": {"n": 3, "stack": 3}
+   },
+   {
+    "WILD": 5,
+    "SCAT": 1,
+    "BOX": 3,
+    "CLICK": 1,
+    "CAT": 7,
+    "VIAL": 6,
+    "HAMMER": 8,
+    "ATOM": 3,
+    "BEAKER": {"n": 3, "stack": 3},
+    "MAGNET": {"n": 9, "stack": 3},
+    "PRISM": {"n": 3, "stack": 3},
+    "COIL": {"n": 9, "stack": 3}
+   },
+   {
+    "WILD": 0,
+    "SCAT": 3,
+    "BOX": 3,
+    "CLICK": 1,
+    "CAT": 3,
+    "VIAL": 6,
+    "HAMMER": 1,
+    "ATOM": 3,
+    "BEAKER": {"n": 3, "stack": 3},
+    "MAGNET": {"n": 15, "stack": 3},
+    "PRISM": {"n": 3, "stack": 3},
+    "COIL": {"n": 6, "stack": 3}
+   },
+   {
+    "WILD": 0,
+    "SCAT": 2,
+    "BOX": 3,
+    "CLICK": 1,
+    "CAT": 2,
+    "VIAL": 1,
+    "HAMMER": 5,
+    "ATOM": 5,
+    "BEAKER": {"n": 12, "stack": 3},
+    "MAGNET": {"n": 6, "stack": 3},
+    "PRISM": {"n": 15, "stack": 3},
+    "COIL": {"n": 9, "stack": 3}
+   },
+   {
+    "WILD": 0,
+    "SCAT": 1,
+    "BOX": 3,
+    "CLICK": 1,
+    "CAT": 2,
+    "VIAL": 5,
+    "HAMMER": 3,
+    "ATOM": 6,
+    "BEAKER": {"n": 3, "stack": 3},
+    "MAGNET": {"n": 6, "stack": 3},
+    "PRISM": {"n": 9, "stack": 3},
+    "COIL": {"n": 15, "stack": 3}
+   }
   ],
   "free_spins": [
-   {"SCAT": 1, "BOX": 3, "CAT": 4, "VIAL": 4, "HAMMER": 5, "ATOM": 5, "BEAKER": 7, "MAGNET": 7, "PRISM": 7, "COIL": 7},
-   {"WILD": 3, "BOX": 3, "CAT": 4, "VIAL": 4, "HAMMER": 4, "ATOM": 5, "BEAKER": 7, "MAGNET": 7, "PRISM": 6, "COIL": 7},
-   {"WILD": 3, "SCAT": 1, "BOX": 3, "CAT": 4, "VIAL": 4, "HAMMER": 4, "ATOM": 5, "BEAKER": 7, "MAGNET": 7, "PRISM": 6, "COIL": 6},
-   {"WILD": 3, "BOX": 3, "CAT": 4, "VIAL": 4, "HAMMER": 4, "ATOM": 5, "BEAKER": 7, "MAGNET": 7, "PRISM": 6, "COIL": 7},
-   {"WILD": 3, "SCAT": 1, "BOX": 3, "CAT": 4, "VIAL": 4, "HAMMER": 4, "ATOM": 5, "BEAKER": 7, "MAGNET": 7, "PRISM": 6, "COIL": 6}
+   {
+    "SCAT": 1,
+    "BOX": 3,
+    "CAT": 6,
+    "VIAL": 3,
+    "HAMMER": 8,
+    "ATOM": 4,
+    "BEAKER": 4,
+    "MAGNET": 1,
+    "PRISM": 5,
+    "COIL": 7
+   },
+   {
+    "WILD": 5,
+    "BOX": 3,
+    "CAT": 5,
+    "VIAL": 6,
+    "HAMMER": 5,
+    "ATOM": 4,
+    "BEAKER": 8,
+    "MAGNET": 9,
+    "PRISM": 6,
+    "COIL": 5,
+    "SCAT": 0
+   },
+   {
+    "WILD": 2,
+    "SCAT": 0,
+    "BOX": 3,
+    "CAT": 4,
+    "VIAL": 2,
+    "HAMMER": 5,
+    "ATOM": 5,
+    "BEAKER": 5,
+    "MAGNET": 8,
+    "PRISM": 7,
+    "COIL": 5
+   },
+   {
+    "WILD": 3,
+    "BOX": 3,
+    "CAT": 4,
+    "VIAL": 2,
+    "HAMMER": 3,
+    "ATOM": 4,
+    "BEAKER": 5,
+    "MAGNET": 7,
+    "PRISM": 5,
+    "COIL": 8
+   },
+   {
+    "WILD": 5,
+    "SCAT": 0,
+    "BOX": 3,
+    "CAT": 1,
+    "VIAL": 4,
+    "HAMMER": 4,
+    "ATOM": 6,
+    "BEAKER": 8,
+    "MAGNET": 5,
+    "PRISM": 6,
+    "COIL": 2
+   }
   ]
  },
-
  "reel_strips": {
    "base": [
-    ["BEAKER", "PRISM", "HAMMER", "COIL", "CLICK", "ATOM", "MAGNET", "CAT", "BEAKER", "SCAT", "VIAL", "COIL", "PRISM", "MAGNET", "BEAKER", "ATOM", "HAMMER", "COIL", "PRISM", "MAGNET", "VIAL", "BEAKER", "COIL", "CAT", "PRISM", "ATOM", "MAGNET", "HAMMER", "COIL", "BEAKER", "PRISM", "VIAL", "MAGNET", "COIL", "ATOM", "BEAKER", "PRISM", "CAT", "HAMMER", "COIL", "MAGNET", "BOX", "BOX", "BOX", "BEAKER", "ATOM", "PRISM", "VIAL", "COIL", "MAGNET"],
-    ["BEAKER", "PRISM", "HAMMER", "CLICK", "SCAT", "COIL", "MAGNET", "ATOM", "CAT", "BEAKER", "WILD", "PRISM", "COIL", "VIAL", "MAGNET", "BEAKER", "HAMMER", "PRISM", "COIL", "ATOM", "MAGNET", "BEAKER", "CAT", "PRISM", "COIL", "MAGNET", "HAMMER", "SCAT", "VIAL", "BEAKER", "PRISM", "ATOM", "COIL", "MAGNET", "WILD", "BEAKER", "PRISM", "COIL", "CAT", "HAMMER", "MAGNET", "BOX", "BOX", "BOX", "BEAKER", "ATOM", "VIAL", "PRISM", "COIL", "MAGNET"],
-    ["BEAKER", "PRISM", "HAMMER", "CLICK", "SCAT", "COIL", "MAGNET", "ATOM", "CAT", "BEAKER", "WILD", "PRISM", "COIL", "VIAL", "MAGNET", "BEAKER", "HAMMER", "PRISM", "COIL", "ATOM", "MAGNET", "BEAKER", "CAT", "PRISM", "COIL", "MAGNET", "HAMMER", "SCAT", "VIAL", "BEAKER", "PRISM", "ATOM", "COIL", "MAGNET", "WILD", "BEAKER", "PRISM", "COIL", "CAT", "HAMMER", "MAGNET", "BOX", "BOX", "BOX", "BEAKER", "ATOM", "VIAL", "PRISM", "COIL", "MAGNET"],
-    ["BEAKER", "PRISM", "HAMMER", "CLICK", "SCAT", "COIL", "MAGNET", "ATOM", "CAT", "BEAKER", "WILD", "PRISM", "COIL", "VIAL", "MAGNET", "BEAKER", "HAMMER", "PRISM", "COIL", "ATOM", "MAGNET", "BEAKER", "CAT", "PRISM", "COIL", "MAGNET", "HAMMER", "SCAT", "VIAL", "BEAKER", "PRISM", "ATOM", "COIL", "MAGNET", "WILD", "BEAKER", "PRISM", "COIL", "CAT", "HAMMER", "MAGNET", "BOX", "BOX", "BOX", "BEAKER", "ATOM", "VIAL", "PRISM", "COIL", "MAGNET"],
-    ["BEAKER", "PRISM", "HAMMER", "CLICK", "COIL", "MAGNET", "ATOM", "CAT", "BEAKER", "SCAT", "VIAL", "WILD", "PRISM", "COIL", "MAGNET", "BEAKER", "HAMMER", "PRISM", "COIL", "ATOM", "MAGNET", "VIAL", "BEAKER", "CAT", "PRISM", "COIL", "MAGNET", "HAMMER", "BEAKER", "PRISM", "ATOM", "COIL", "VIAL", "MAGNET", "WILD", "BEAKER", "PRISM", "COIL", "CAT", "HAMMER", "MAGNET", "BOX", "BOX", "BOX", "BEAKER", "ATOM", "PRISM", "VIAL", "COIL", "MAGNET"]
+    ["HAMMER", "CAT", "CLICK", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "SCAT", "HAMMER", "CAT", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "CAT", "ATOM", "VIAL", "HAMMER", "PRISM", "PRISM", "PRISM", "CAT", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "MAGNET", "MAGNET", "MAGNET", "COIL", "COIL", "COIL", "HAMMER", "CAT", "ATOM", "VIAL", "BOX", "BOX", "BOX", "HAMMER", "CAT", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+    ["HAMMER", "CAT", "WILD", "CLICK", "VIAL", "HAMMER", "SCAT", "ATOM", "CAT", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "WILD", "HAMMER", "VIAL", "MAGNET", "MAGNET", "MAGNET", "CAT", "HAMMER", "VIAL", "WILD", "CAT", "ATOM", "HAMMER", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "VIAL", "CAT", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "WILD", "CAT", "HAMMER", "VIAL", "BOX", "BOX", "BOX", "ATOM", "WILD", "COIL", "COIL", "COIL", "HAMMER", "CAT", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+    ["SCAT", "CLICK", "VIAL", "CAT", "MAGNET", "MAGNET", "MAGNET", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "HAMMER", "COIL", "COIL", "COIL", "MAGNET", "MAGNET", "MAGNET", "SCAT", "VIAL", "CAT", "ATOM", "PRISM", "PRISM", "PRISM", "MAGNET", "MAGNET", "MAGNET", "VIAL", "SCAT", "MAGNET", "MAGNET", "MAGNET", "VIAL", "CAT", "BOX", "BOX", "BOX", "COIL", "COIL", "COIL", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+    ["BEAKER", "BEAKER", "BEAKER", "HAMMER", "CLICK", "SCAT", "PRISM", "PRISM", "PRISM", "ATOM", "CAT", "COIL", "COIL", "COIL", "HAMMER", "BEAKER", "BEAKER", "BEAKER", "PRISM", "PRISM", "PRISM", "ATOM", "HAMMER", "MAGNET", "MAGNET", "MAGNET", "PRISM", "PRISM", "PRISM", "ATOM", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "SCAT", "HAMMER", "PRISM", "PRISM", "PRISM", "ATOM", "CAT", "VIAL", "BEAKER", "BEAKER", "BEAKER", "BOX", "BOX", "BOX", "HAMMER", "COIL", "COIL", "COIL", "PRISM", "PRISM", "PRISM", "ATOM", "MAGNET", "MAGNET", "MAGNET"],
+    ["CLICK", "ATOM", "HAMMER", "COIL", "COIL", "COIL", "VIAL", "SCAT", "PRISM", "PRISM", "PRISM", "BEAKER", "BEAKER", "BEAKER", "CAT", "ATOM", "COIL", "COIL", "COIL", "VIAL", "ATOM", "HAMMER", "MAGNET", "MAGNET", "MAGNET", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "VIAL", "ATOM", "CAT", "COIL", "COIL", "COIL", "VIAL", "ATOM", "HAMMER", "BOX", "BOX", "BOX", "PRISM", "PRISM", "PRISM", "ATOM", "COIL", "COIL", "COIL", "VIAL", "MAGNET", "MAGNET", "MAGNET"]
    ],
    "free_spins": [
-    ["COIL", "BEAKER", "VIAL", "MAGNET", "CAT", "ATOM", "PRISM", "HAMMER", "COIL", "BEAKER", "MAGNET", "PRISM", "VIAL", "COIL", "BEAKER", "ATOM", "MAGNET", "HAMMER", "CAT", "PRISM", "COIL", "BEAKER", "MAGNET", "ATOM", "HAMMER", "VIAL", "SCAT", "PRISM", "COIL", "BEAKER", "CAT", "MAGNET", "PRISM", "ATOM", "COIL", "HAMMER", "BEAKER", "MAGNET", "VIAL", "PRISM", "BOX", "BOX", "BOX", "CAT", "COIL", "BEAKER", "MAGNET", "ATOM", "HAMMER", "PRISM"],
-    ["COIL", "BEAKER", "MAGNET", "WILD", "CAT", "ATOM", "VIAL", "COIL", "PRISM", "BEAKER", "HAMMER", "MAGNET", "COIL", "BEAKER", "ATOM", "PRISM", "MAGNET", "CAT", "VIAL", "WILD", "HAMMER", "COIL", "BEAKER", "MAGNET", "PRISM", "ATOM", "COIL", "BEAKER", "CAT", "MAGNET", "VIAL", "PRISM", "HAMMER", "ATOM", "WILD", "COIL", "BEAKER", "MAGNET", "PRISM", "BOX", "BOX", "BOX", "CAT", "COIL", "VIAL", "BEAKER", "MAGNET", "ATOM", "HAMMER", "PRISM"],
-    ["COIL", "BEAKER", "VIAL", "MAGNET", "CAT", "ATOM", "PRISM", "BEAKER", "HAMMER", "COIL", "MAGNET", "WILD", "VIAL", "BEAKER", "ATOM", "PRISM", "MAGNET", "COIL", "CAT", "HAMMER", "BEAKER", "MAGNET", "PRISM", "COIL", "ATOM", "VIAL", "SCAT", "WILD", "BEAKER", "CAT", "MAGNET", "PRISM", "HAMMER", "COIL", "ATOM", "BEAKER", "MAGNET", "VIAL", "PRISM", "COIL", "BOX", "BOX", "BOX", "CAT", "BEAKER", "MAGNET", "ATOM", "HAMMER", "WILD", "PRISM"],
-    ["COIL", "BEAKER", "MAGNET", "WILD", "CAT", "ATOM", "VIAL", "COIL", "PRISM", "BEAKER", "HAMMER", "MAGNET", "COIL", "BEAKER", "ATOM", "PRISM", "MAGNET", "CAT", "VIAL", "WILD", "HAMMER", "COIL", "BEAKER", "MAGNET", "PRISM", "ATOM", "COIL", "BEAKER", "CAT", "MAGNET", "VIAL", "PRISM", "HAMMER", "ATOM", "WILD", "COIL", "BEAKER", "MAGNET", "PRISM", "BOX", "BOX", "BOX", "CAT", "COIL", "VIAL", "BEAKER", "MAGNET", "ATOM", "HAMMER", "PRISM"],
-    ["COIL", "BEAKER", "VIAL", "MAGNET", "CAT", "ATOM", "PRISM", "BEAKER", "HAMMER", "COIL", "MAGNET", "WILD", "VIAL", "BEAKER", "ATOM", "PRISM", "MAGNET", "COIL", "CAT", "HAMMER", "BEAKER", "MAGNET", "PRISM", "COIL", "ATOM", "VIAL", "SCAT", "WILD", "BEAKER", "CAT", "MAGNET", "PRISM", "HAMMER", "COIL", "ATOM", "BEAKER", "MAGNET", "VIAL", "PRISM", "COIL", "BOX", "BOX", "BOX", "CAT", "BEAKER", "MAGNET", "ATOM", "HAMMER", "WILD", "PRISM"]
+    ["COIL", "BEAKER", "VIAL", "CAT", "HAMMER", "ATOM", "COIL", "PRISM", "HAMMER", "CAT", "COIL", "BEAKER", "MAGNET", "HAMMER", "PRISM", "VIAL", "ATOM", "CAT", "COIL", "HAMMER", "BEAKER", "SCAT", "CAT", "COIL", "HAMMER", "PRISM", "ATOM", "HAMMER", "VIAL", "COIL", "CAT", "PRISM", "BEAKER", "HAMMER", "BOX", "BOX", "BOX", "COIL", "ATOM", "CAT", "HAMMER", "PRISM"],
+    ["COIL", "BEAKER", "VIAL", "MAGNET", "CAT", "HAMMER", "MAGNET", "ATOM", "BEAKER", "PRISM", "WILD", "VIAL", "COIL", "MAGNET", "BEAKER", "CAT", "PRISM", "HAMMER", "WILD", "VIAL", "MAGNET", "ATOM", "BEAKER", "COIL", "MAGNET", "PRISM", "CAT", "BEAKER", "VIAL", "HAMMER", "WILD", "MAGNET", "COIL", "ATOM", "BEAKER", "PRISM", "CAT", "VIAL", "MAGNET", "HAMMER", "WILD", "BEAKER", "MAGNET", "COIL", "PRISM", "BOX", "BOX", "BOX", "VIAL", "CAT", "ATOM", "BEAKER", "MAGNET", "HAMMER", "WILD", "PRISM"],
+    ["COIL", "MAGNET", "BEAKER", "VIAL", "CAT", "ATOM", "PRISM", "HAMMER", "MAGNET", "COIL", "BEAKER", "PRISM", "MAGNET", "ATOM", "HAMMER", "CAT", "WILD", "MAGNET", "COIL", "PRISM", "BEAKER", "ATOM", "MAGNET", "HAMMER", "PRISM", "VIAL", "CAT", "COIL", "BEAKER", "MAGNET", "PRISM", "ATOM", "HAMMER", "MAGNET", "COIL", "BEAKER", "PRISM", "BOX", "BOX", "BOX", "CAT", "WILD", "MAGNET", "ATOM", "HAMMER", "PRISM"],
+    ["COIL", "MAGNET", "BEAKER", "WILD", "CAT", "COIL", "ATOM", "PRISM", "MAGNET", "HAMMER", "BEAKER", "COIL", "VIAL", "MAGNET", "CAT", "COIL", "PRISM", "WILD", "ATOM", "BEAKER", "MAGNET", "COIL", "HAMMER", "PRISM", "CAT", "MAGNET", "COIL", "BEAKER", "ATOM", "WILD", "MAGNET", "COIL", "VIAL", "PRISM", "BEAKER", "BOX", "BOX", "BOX", "CAT", "COIL", "HAMMER", "MAGNET", "ATOM", "PRISM"],
+    ["BEAKER", "COIL", "VIAL", "MAGNET", "ATOM", "BEAKER", "PRISM", "WILD", "HAMMER", "MAGNET", "ATOM", "BEAKER", "VIAL", "PRISM", "WILD", "BEAKER", "HAMMER", "ATOM", "MAGNET", "CAT", "PRISM", "BEAKER", "COIL", "VIAL", "WILD", "ATOM", "BEAKER", "PRISM", "MAGNET", "HAMMER", "WILD", "ATOM", "BEAKER", "VIAL", "PRISM", "BOX", "BOX", "BOX", "MAGNET", "BEAKER", "HAMMER", "ATOM", "WILD", "PRISM"]
    ]
   }
 }
