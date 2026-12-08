@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Schrödinger's Cat: engine check</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 24px; color: #1F2A44; }
+  button { margin: 2px; padding: 6px 12px; }
+  pre { background: #f4f4f4; padding: 12px; max-height: 420px; overflow: auto; font-size: 12px; }
+  .row { margin: 8px 0; }
+  #status { font-weight: bold; }
+</style>
+</head>
+<body>
+<h2>Schrödinger's Cat: engine check (piece 1)</h2>
+<p>The Python engine running in your browser. Raw results only; the real interface comes next.</p>
+<div class="row" id="status">Loading Python and the engine...</div>
+<div class="row" id="summary"></div>
+<div class="row">
+  Bet <select id="bet"></select>
+  <button id="spin" disabled>Spin</button>
+  <button id="buy" disabled>Buy bonus</button>
+  <button id="topup" disabled>Top up €1,000</button>
+</div>
+<div class="row">
+  Half-Life: <button id="hlstart" disabled>Start</button>
+  <button id="hlcollect" disabled>Collect</button> <span id="hl"></span>
+</div>
+<div class="row">
+  Leave for the night: <select id="nightn"><option>10000</option><option>100000</option><option>1000000</option></select>
+  <button id="night" disabled>Go</button> <span id="nightp"></span>
+</div>
+<div class="row"><button id="reset">Reset everything</button></div>
+<pre id="out"></pre>
+<script type="module" src="check.js"></script>
+</body>
+</html>

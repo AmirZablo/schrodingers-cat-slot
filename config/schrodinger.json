@@ -55,6 +55,7 @@
   "bonus_buy": {
    "enabled": true,
    "target_rtp": 0.96,
+   "price_x_bet": 55.8,
    "_price": "computed by the exact calculator: E[bonus win] / target_rtp"
   }
  },

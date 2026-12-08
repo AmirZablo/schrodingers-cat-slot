@@ -1,0 +1,173 @@
+"""One visitor's session: the object the browser talks to (through a Web Worker).
+
+The Web Worker plays the role of a game server: it owns this Session, which owns
+the whole world (your account, the lab account, the shared pots and the random
+stream). The page only sends commands ("spin at €1", "collect") and draws the
+JSON that comes back. Hidden information (pot thresholds, the nucleus' decay
+time) never leaves the worker.
+
+Every public method returns plain JSON-ready dicts.
+"""
+from __future__ import annotations
+
+import json
+import secrets
+import time
+from typing import Callable
+
+from engine import Game, GameError, PlayerState, WorldState
+from engine.half_life import HalfLifeResult, HalfLifeRound
+from simulator.overnight import Overnight, new_stats
+
+START_CREDITS_CENTS = 100_000          # €1,000 of play money
+TOP_UP_CENTS = 100_000
+NIGHT_CHOICES = (10_000, 100_000, 1_000_000)
+SAVE_VERSION = 1
+
+
+class Session:
+    def __init__(self, seed: int | None = None, clock: Callable[[], float] = time.monotonic,
+                 report: dict | None = None):
+        self.game = Game()
+        self.cfg = self.game.cfg
+        self.clock = clock
+        self.report = report
+        self.world = WorldState.new(self.cfg, seed if seed is not None else secrets.randbits(63))
+        self.player = PlayerState("you", START_CREDITS_CENTS)
+        self.lab = PlayerState("lab", 0, allow_negative=True)
+        self.deposits_cents = START_CREDITS_CENTS
+        self.bet_cents = 100 if 100 in self.cfg.bets_cents else self.cfg.bets_cents[0]
+        self.started_wall = time.time()
+        self._hl: HalfLifeRound | None = None
+        self._hl_t0 = 0.0
+        self._night: Overnight | None = None
+
+    # ------------------------------------------------------------------ views
+    def state(self) -> dict:
+        p, cfg = self.player, self.cfg
+        clicks = p.meter_click_bets
+        n = cfg.meter_clicks
+        stored = clicks[:n]
+        return {
+            "credits_cents": p.credits_cents,
+            "net_cents": p.net_cents,
+            "deposits_cents": self.deposits_cents,
+            "spins": p.spins,
+            "bet_cents": self.bet_cents,
+            "bets_cents": list(cfg.bets_cents),
+            "buy_price_cents": {b: self.game.bonus_buy_price_cents(b) for b in cfg.bets_cents}
+            if cfg.buy_enabled else None,
+            "meter": {"clicks": min(len(clicks), n), "to_fill": n,
+                      "avg_bet_cents": sum(stored) / len(stored) if stored else 0},
+            "half_life": self._hl_public() if self._hl else None,
+            "half_life_pending": self.game.half_life_pending(p),
+            "pots_cents": self.world.public_view(),
+            "lab": {"spins": self.lab.spins, "net_cents": self.lab.net_cents},
+            "night_running": self._night is not None,
+        }
+
+    def _hl_public(self) -> dict:
+        h = self._hl
+        return {"base_cents": h.base_micro_cents / 1_000_000, "tau": h.tau, "cap": h.cap_multiplier,
+                "t_cap": h.t_cap, "elapsed": self.clock() - self._hl_t0}
+
+    # ------------------------------------------------------------------ commands
+    def set_bet(self, bet_cents: int) -> dict:
+        if bet_cents not in self.cfg.bets_cents:
+            return {"error": f"bet {bet_cents} not offered"}
+        self.bet_cents = bet_cents
+        return {"state": self.state()}
+
+    def spin(self) -> dict:
+        try:
+            r = self.game.spin(self.player, self.world, self.bet_cents)
+        except GameError as e:
+            return {"error": str(e), "state": self.state()}
+        return {"round": r.to_dict(), "state": self.state()}
+
+    def buy(self) -> dict:
+        try:
+            r = self.game.buy_bonus(self.player, self.world, self.bet_cents)
+        except GameError as e:
+            return {"error": str(e), "state": self.state()}
+        return {"round": r.to_dict(), "state": self.state()}
+
+    def top_up(self) -> dict:
+        self.player.credits_cents += TOP_UP_CENTS
+        self.deposits_cents += TOP_UP_CENTS
+        return {"state": self.state()}
+
+    # Half-Life: the clock runs here (in the worker), not in the page.
+    def hl_start(self) -> dict:
+        if self._hl is None:
+            try:
+                self._hl = self.game.start_half_life(self.player, self.world)
+            except GameError as e:
+                return {"error": str(e), "state": self.state()}
+            self._hl_t0 = self.clock()
+        return {"half_life": self._hl_public(), "state": self.state()}
+
+    def hl_decay_in(self) -> float:
+        """Seconds until the nucleus decays (or the cap). For the worker's timer ONLY:
+        the worker must never forward this to the page."""
+        if self._hl is None:
+            return -1.0
+        return min(self._hl._decay_time, self._hl.t_cap) - (self.clock() - self._hl_t0)
+
+    def hl_collect(self) -> dict:
+        """Collect now (also called by the worker's timer at decay or at the cap)."""
+        if self._hl is None:
+            return {"error": "no Half-Life round running", "state": self.state()}
+        res = self._hl.collect(self.clock() - self._hl_t0)
+        self.game.finish_half_life(self.player, res)
+        self._hl = None
+        return {"result": res.to_dict(), "state": self.state()}
+
+    # Leave for the night: the lab plays; your account and meter are untouched.
+    def night_start(self, spins: int) -> dict:
+        if spins not in NIGHT_CHOICES:
+            return {"error": f"choose one of {NIGHT_CHOICES}"}
+        st = new_stats(self.game, self.report)
+        st.bet_cents = self.bet_cents
+        self._night = Overnight(self.game, self.world, self.lab, self.bet_cents, spins, stats=st)
+        return {"state": self.state()}
+
+    def night_step(self, n: int = 2_000) -> dict:
+        if self._night is None:
+            return {"error": "no night running"}
+        snap = self._night.step(n)
+        return {"progress": {"done": snap["done"], "total": snap["total"], "rtp_so_far": snap["rtp_so_far"]},
+                "pots_cents": snap["pots"], "finished": self._night.finished}
+
+    def night_finish(self) -> dict:
+        if self._night is None:
+            return {"error": "no night running"}
+        summary = self._night.summary()
+        self._night = None
+        return {"summary": summary, "state": self.state()}
+
+    # ------------------------------------------------------------------ save / load
+    def save(self) -> str:
+        """Everything needed to continue later (kept in the browser's local storage)."""
+        # A running Half-Life round is stored as what collecting now would pay
+        # (a disconnect counts as collecting); saving does not end the round.
+        hl = self._hl.collect(self.clock() - self._hl_t0).to_dict() if self._hl else None
+        return json.dumps({"v": SAVE_VERSION, "version": self.cfg.raw["version"], "half_life_settle": hl,
+                           "world": self.world.to_dict(), "player": self.player.to_dict(),
+                           "lab": self.lab.to_dict(), "deposits_cents": self.deposits_cents,
+                           "bet_cents": self.bet_cents})
+
+    @classmethod
+    def load(cls, text: str, **kw) -> "Session":
+        d = json.loads(text)
+        s = cls(**kw)
+        if d.get("v") != SAVE_VERSION or d.get("version") != s.cfg.raw["version"]:
+            return s                      # incompatible save: start fresh
+        s.world = WorldState.from_dict(d["world"])
+        s.player = PlayerState.from_dict(d["player"])
+        s.lab = PlayerState.from_dict(d["lab"])
+        s.deposits_cents = d["deposits_cents"]
+        s.bet_cents = d["bet_cents"]
+        if d.get("half_life_settle"):
+            s.game.finish_half_life(s.player, HalfLifeResult(**{k: v for k, v in d["half_life_settle"].items() if k != "feature"}))
+        return s

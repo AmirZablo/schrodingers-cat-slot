@@ -290,5 +290,17 @@ def test_replay_from_seed_and_from_saved_state(game):
 
 
 def test_bonus_buy_needs_a_computed_price(game):
+    import copy
+
+    from engine.config import config_from_dict
+    raw = copy.deepcopy(game.cfg.raw)
+    del raw["bonus"]["bonus_buy"]["price_x_bet"]
+    g = Game(config_from_dict(raw))
     with pytest.raises(GameError, match="not computed yet"):
-        game.buy_bonus(PlayerState("you", 10**6), WorldState.new(game.cfg, 1), 100)
+        g.buy_bonus(PlayerState("you", 10**6), WorldState.new(g.cfg, 1), 100)
+
+
+def test_bonus_buy_charges_the_config_price(game):
+    p = PlayerState("you", 10**6)
+    r = game.buy_bonus(p, WorldState.new(game.cfg, 1), 100)
+    assert r.cost_cents == 5580 and r.bonus_choice in ("alive", "dead")

@@ -54,3 +54,14 @@ def test_hold_win_exact_matches_engine(cfg):
     assert abs(mean - float(hw.ev)) < 5 * se
     grand = np.mean([w >= 10 * cfg.hw_grand_x for w in wins])
     assert abs(grand - float(hw.p_grand)) < 5 * math.sqrt(float(hw.p_grand) / n)
+
+
+def test_config_buy_price_matches_calculator():
+    """The Bonus Buy price stored in the config is the one the calculator derives."""
+    import json
+    from pathlib import Path
+    rep = Path(__file__).resolve().parent.parent / "reports" / "calculator.json"
+    if not rep.exists():
+        pytest.skip("run python -m calculator first")
+    price = json.loads(rep.read_text())["bonus_buy"]["price_x_bet"]
+    assert float(load_config().buy_price_x) == pytest.approx(price)

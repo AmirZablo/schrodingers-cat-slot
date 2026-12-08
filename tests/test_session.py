@@ -1,0 +1,79 @@
+"""The browser session object (app/session.py), run in plain Python."""
+from __future__ import annotations
+
+import json
+
+from app.session import START_CREDITS_CENTS, Session
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_spin_buy_topup_and_ledger():
+    s = Session(seed=1)
+    out = s.spin()
+    assert "round" in out and out["state"]["spins"] == 1
+    s.buy()
+    s.top_up()
+    st = s.state()
+    assert st["deposits_cents"] == 2 * START_CREDITS_CENTS
+    assert st["credits_cents"] == st["deposits_cents"] + st["net_cents"]
+    json.dumps(st)                                   # JSON-ready
+
+
+def test_hidden_information_not_in_public_state():
+    s = Session(seed=2)
+    s.player.meter_click_bets = [100] * s.cfg.meter_clicks
+    s.hl_start()
+    text = json.dumps(s.state())
+    assert "decay" not in text and "threshold" not in text
+
+
+def test_half_life_clock_runs_in_session():
+    clock = Clock()
+    s = Session(seed=3, clock=clock)
+    s.player.meter_click_bets = [100] * s.cfg.meter_clicks
+    s.hl_start()
+    d = s._hl._decay_time
+    clock.t = min(d, s._hl.t_cap) * 0.5               # collect before the decay
+    res = s.hl_collect()["result"]
+    assert res["win_cents"] >= 1000 and res["decayed_at"] is None
+
+
+def test_save_load_roundtrip_continues_identically():
+    a = Session(seed=4)
+    for _ in range(50):
+        a.spin()
+    b = Session.load(a.save())
+    for _ in range(50):
+        ra, rb = a.spin(), b.spin()
+        assert ra["round"] == rb["round"]
+    assert a.state() == b.state()
+
+
+def test_save_during_half_life_settles_on_load():
+    clock = Clock()
+    s = Session(seed=5, clock=clock)
+    s.player.meter_click_bets = [100] * s.cfg.meter_clicks
+    s.hl_start()
+    before = s.player.credits_cents
+    t = s.save()
+    assert s._hl is not None                         # saving did not end the round
+    r = Session.load(t, clock=clock)
+    assert r.player.credits_cents == before + 1000   # collected at t = 0: base prize 10 x €1
+
+
+def test_night_moves_pots_not_player():
+    s = Session(seed=6)
+    me = s.player.to_dict()
+    s.night_start(10_000)
+    while not s.night_step(3_000)["finished"]:
+        pass
+    out = s.night_finish()
+    assert out["summary"]["spins"] == 10_000
+    assert s.player.to_dict() == me and s.lab.spins == 10_000
