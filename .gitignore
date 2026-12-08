@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 reports/
 *.xlsx
+!docs/par/*.xlsx
 docs/tutorial/*.aux
 docs/tutorial/*.log
 docs/tutorial/*.out
