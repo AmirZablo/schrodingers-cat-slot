@@ -368,6 +368,7 @@ async function main() {
   $("hl-open").onclick = halfLife;
   $("reset").onclick = resetSession;
   $("debug-fill").onclick = debugFill;
+  $("debug-fill").hidden = !new URLSearchParams(location.search).has("debug");   // ?debug shows it
   $("night").onclick = night;
   $("export").onclick = exportSave;
   $("import").onclick = () => $("import-file").click();
