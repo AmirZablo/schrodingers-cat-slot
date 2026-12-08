@@ -19,7 +19,6 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import chi2
 
 from .stats import SimStats
 
@@ -109,6 +108,7 @@ def compare(st: SimStats, rep: dict, p_alive: float) -> list[Row]:
 
 
 def verdict(rows: list[Row]) -> dict:
+    from scipy.stats import chi2          # lazy: the browser (Pyodide) build has no scipy
     zs = np.array([row.z for row in rows if np.isfinite(row.z)])
     stat = float(np.sum(zs ** 2))
     return {"tests": len(zs), "max_abs_z": float(np.max(np.abs(zs))), "chi2": stat,

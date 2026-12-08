@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from pathlib import Path
 import time
 from typing import Callable
 
@@ -19,10 +20,13 @@ from engine import Game, GameError, PlayerState, WorldState
 from engine.half_life import HalfLifeResult, HalfLifeRound
 from simulator.overnight import Overnight, new_stats
 
+from .tracker import Tracker
+
 START_CREDITS_CENTS = 100_000          # €1,000 of play money
 TOP_UP_CENTS = 100_000
 NIGHT_CHOICES = (10_000, 100_000, 1_000_000)
 SAVE_VERSION = 1
+REPORT_PATH = Path(__file__).resolve().parent.parent / "reports" / "calculator.json"
 
 
 class Session:
@@ -31,7 +35,7 @@ class Session:
         self.game = Game()
         self.cfg = self.game.cfg
         self.clock = clock
-        self.report = report
+        self.report = report if report is not None else json.loads(REPORT_PATH.read_text())
         self.world = WorldState.new(self.cfg, seed if seed is not None else secrets.randbits(63))
         self.player = PlayerState("you", START_CREDITS_CENTS)
         self.lab = PlayerState("lab", 0, allow_negative=True)
@@ -41,6 +45,8 @@ class Session:
         self._hl: HalfLifeRound | None = None
         self._hl_t0 = 0.0
         self._night: Overnight | None = None
+        self.tracker = Tracker(self.game, self.report)
+        self._debug_meter = False
 
     # ------------------------------------------------------------------ views
     def state(self) -> dict:
@@ -83,6 +89,7 @@ class Session:
             r = self.game.spin(self.player, self.world, self.bet_cents)
         except GameError as e:
             return {"error": str(e), "state": self.state()}
+        self.tracker.record_round(r, self.player.credits_cents, self.deposits_cents)
         return {"round": r.to_dict(), "state": self.state()}
 
     def buy(self) -> dict:
@@ -90,11 +97,23 @@ class Session:
             r = self.game.buy_bonus(self.player, self.world, self.bet_cents)
         except GameError as e:
             return {"error": str(e), "state": self.state()}
+        self.tracker.record_round(r, self.player.credits_cents, self.deposits_cents)
         return {"round": r.to_dict(), "state": self.state()}
 
     def top_up(self) -> dict:
         self.player.credits_cents += TOP_UP_CENTS
         self.deposits_cents += TOP_UP_CENTS
+        return {"state": self.state()}
+
+    def debug_fill_meter(self) -> dict:
+        """DEBUG ONLY: fill the Geiger meter at the current bet, to try Half-Life.
+        The round it gives is kept out of the statistics (it was not earned by
+        spinning); its money still goes through your account and ledger."""
+        p, n = self.player, self.cfg.meter_clicks
+        missing = n - len(p.meter_click_bets)
+        if missing > 0:
+            p.meter_click_bets.extend([self.bet_cents] * missing)
+            self._debug_meter = True
         return {"state": self.state()}
 
     # Half-Life: the clock runs here (in the worker), not in the page.
@@ -135,6 +154,8 @@ class Session:
         res = self._hl.collect(t)
         self.game.finish_half_life(self.player, res)
         self._hl = None
+        self.tracker.record_half_life(res, self.player.credits_cents, self.deposits_cents, debug=self._debug_meter)
+        self._debug_meter = False
         return {"result": res.to_dict(), "state": self.state()}
 
     # Leave for the night: the lab plays; your account and meter are untouched.
@@ -157,8 +178,13 @@ class Session:
         if self._night is None:
             return {"error": "no night running"}
         summary = self._night.summary()
+        self.tracker.record_night(self._night.stats, summary)
         self._night = None
         return {"summary": summary, "state": self.state()}
+
+    def stats(self) -> dict:
+        """Everything the stats panel draws (You and Everyone tabs)."""
+        return self.tracker.snapshot(self.bet_cents)
 
     # ------------------------------------------------------------------ save / load
     def save(self) -> str:
@@ -169,7 +195,7 @@ class Session:
         return json.dumps({"v": SAVE_VERSION, "version": self.cfg.raw["version"], "half_life_settle": hl,
                            "world": self.world.to_dict(), "player": self.player.to_dict(),
                            "lab": self.lab.to_dict(), "deposits_cents": self.deposits_cents,
-                           "bet_cents": self.bet_cents})
+                           "bet_cents": self.bet_cents, "tracker": self.tracker.to_dict()})
 
     @classmethod
     def load(cls, text: str, **kw) -> "Session":
@@ -182,6 +208,10 @@ class Session:
         s.lab = PlayerState.from_dict(d["lab"])
         s.deposits_cents = d["deposits_cents"]
         s.bet_cents = d["bet_cents"]
+        if d.get("tracker"):
+            s.tracker = Tracker.from_dict(s.game, s.report, d["tracker"])
         if d.get("half_life_settle"):
-            s.game.finish_half_life(s.player, HalfLifeResult(**{k: v for k, v in d["half_life_settle"].items() if k != "feature"}))
+            res = HalfLifeResult(**{k: v for k, v in d["half_life_settle"].items() if k != "feature"})
+            s.game.finish_half_life(s.player, res)
+            s.tracker.record_half_life(res, s.player.credits_cents, s.deposits_cents)
         return s

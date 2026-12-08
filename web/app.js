@@ -7,6 +7,7 @@ import { installSymbols, symbolSVG } from "./symbols.js";
 import { Reels } from "./reels.js";
 import { $, eur, sleep, say, countUp, modal, pace } from "./ui.js";
 import { openTheBox, playNineLives, playHoldWin, jackpotBanner, playHalfLife } from "./features.js";
+import { initStats, renderStats } from "./stats.js";
 
 installSymbols();
 
@@ -84,11 +85,8 @@ function renderMeter(m, ready) {
   $("meter").classList.toggle("ready", ready);
 }
 
-function renderVisit() {
-  $("st-spins").textContent = visit.spins.toLocaleString();
-  $("st-staked").textContent = eur(visit.staked);
-  $("st-won").textContent = eur(visit.won);
-  $("st-rtp").textContent = visit.staked ? (100 * visit.won / visit.staked).toFixed(2) + "%" : "—";
+async function refreshStats() {
+  renderStats(await api.send("stats"));
 }
 
 setInterval(() => {
@@ -200,7 +198,7 @@ async function play(cmd) {
     say("");
     visit.spins += 1; visit.staked += r.cost_cents; visit.won += r.win_cents;
     await presentRound(r, out.state);
-    renderVisit();
+    await refreshStats();
     await api.save();
     return out;
   } finally {
@@ -245,13 +243,22 @@ async function halfLife() {
     visit.lastHalfLife = out.result;
     visit.won += out.result.win_cents;
     if (out.result.win_cents) $("win").textContent = eur(out.result.win_cents);
-    renderVisit();
+    await refreshStats();
     renderState(out.state);
     say(out.result.win_cents ? `<span class="gold">Half-Life paid ${eur(out.result.win_cents)}</span>` : `<span class="muted">The nucleus decayed.</span>`);
     await api.save();
   } finally {
     setBusy(false);
   }
+}
+
+// DEBUG: fill the Geiger meter (the Half-Life round it gives is kept out of the stats).
+async function debugFill() {
+  if (busy || S.half_life || S.half_life_pending) return;
+  const out = await api.send("debug_fill");
+  renderState(out.state);
+  say(`<span class="muted">Debug: meter filled at your bet. Press the meter to play Half-Life.</span>`);
+  await api.save();
 }
 
 async function resetSession() {
@@ -272,8 +279,8 @@ async function main() {
   buildPots();
   buildMeter();
   renderState(boot.state);
-  renderVisit();
-  $("st-exact").textContent = (100 * exact.rtp.TOTAL).toFixed(4) + "%";
+  initStats(exact, cfg, boot.sessions);
+  await refreshStats();
   $("loading").hidden = true;
 
   $("spin").onclick = () => play("spin");
@@ -283,6 +290,7 @@ async function main() {
   $("bet-up").onclick = () => changeBet(+1);
   $("hl-open").onclick = halfLife;
   $("reset").onclick = resetSession;
+  $("debug-fill").onclick = debugFill;
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && $("overlay").hidden && !e.repeat) { e.preventDefault(); play("spin"); }
   });
@@ -291,7 +299,7 @@ async function main() {
 }
 
 // For the screenshot and test scripts: presentation speed and the last state.
-window.slotDebug = { pace, state: () => S };
+window.slotDebug = { pace, state: () => S, api, refresh: () => refreshStats() };
 
 // Headless check (tests/test_web.py). Four spins at real speed, then the
 // presentation is sped up 50× to play until both bonuses, a Half-Life round
@@ -323,7 +331,16 @@ async function selftest() {
     // a decay (paying nothing) or, 1 time in 256, the cap
     const hl = visit.lastHalfLife;
     const hlOk = !!hl && (hl.win_cents === 0 ? hl.decayed_at > 0 : hl.win_cents >= 256 * hl.base_cents);
-    const report = { pass: errors.length === 0 && cells === 15 && !need() && hlOk, errors, cells, spinMs, visit };
+    // the stats panel: Python's ledger must agree with what the page counted
+    const snap = await api.send("stats");
+    const cards = document.querySelectorAll("#stats-body .card").length;
+    document.querySelector('#stats-tabs [data-tab="everyone"]').click();
+    const everyoneOk = !!document.querySelector("#stats-body .empty");
+    document.querySelector('#stats-tabs [data-tab="you"]').click();
+    const statsOk = snap.you.rounds === visit.spins && snap.you.staked_cents === visit.staked
+      && snap.you.won_cents === visit.won && cards >= 8 && everyoneOk;
+    const stats = { rounds: snap.you.rounds, won: snap.you.won_cents, cards, everyoneOk };
+    const report = { pass: errors.length === 0 && cells === 15 && !need() && hlOk && statsOk, errors, cells, spinMs, stats, visit };
     beacon("UITEST " + JSON.stringify(report));
   } catch (e) {
     beacon("UITEST ERROR " + e.stack);

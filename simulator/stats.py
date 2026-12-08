@@ -41,6 +41,7 @@ class SimStats:
     hw_win: float = 0.0                   # uncapped (coins + Grand), to compare with the exact chain
     hw_win_sq: float = 0.0
     grands: int = 0
+    hw_final: list = field(default_factory=lambda: [0] * 16)   # Hold & Win bonuses ending with k coins
     hl_fills: int = 0
     jackpot_drops: dict = field(default_factory=dict)
     # value earned but not yet paid (relative value function, see simulator/overnight.py)
@@ -125,10 +126,19 @@ class SimStats:
                 self.hw_win += w
                 self.hw_win_sq += w * w
                 self.grands += f.grand
+                self.hw_final[min(len(f.coins), 15)] += 1
         for d in r.jackpots:
             self.jackpot_drops[d.tier] = self.jackpot_drops.get(d.tier, 0) + 1
         if hl is not None:
             self.hl_fills += 1
+
+    def record_half_life(self, hl: HalfLifeResult, bet_cents: float) -> None:
+        """A Half-Life round played on its own (in the game it follows the spin that
+        filled the meter, possibly much later). Counted in bets of `bet_cents`."""
+        w = hl.win_cents / bet_cents
+        self.won["half_life"] += w
+        self._batch["half_life"] += w
+        self.hl_fills += 1
 
     def merge(self, other: "SimStats") -> None:
         other.close_batch()
@@ -149,6 +159,7 @@ class SimStats:
             self.accrued_drops[t] = self.accrued_drops.get(t, 0.0) + d
         self.accrued_fills += other.accrued_fills
         self.buckets = [a + b for a, b in zip(self.buckets, other.buckets)]
+        self.hw_final = [a + b for a, b in zip(self.hw_final, other.hw_final)]
         self.batches.extend(other.batches)
 
     # ---------------------------------------------------------------- views
@@ -165,6 +176,8 @@ class SimStats:
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop("_batch", None)
+        if not self.staked:                       # nothing recorded yet: no RTP to report
+            return d
         d["rtp"] = {c: self.rtp(c) for c in COMPONENTS}
         d["rtp"]["total"] = self.rtp("total")
         d["rtp_paid_only"] = {c: self.rtp(c, accrued=False) for c in COMPONENTS + ("total",)}

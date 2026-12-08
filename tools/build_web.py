@@ -14,8 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = (sorted((ROOT / "engine").glob("*.py")) + sorted((ROOT / "app").glob("*.py"))
-         + [ROOT / "simulator" / n for n in ("__init__.py", "stats.py", "overnight.py")]
-         + [ROOT / "config" / "schrodinger.json", ROOT / "reports" / "calculator.json"])
+         + [ROOT / "simulator" / n for n in ("__init__.py", "stats.py", "overnight.py", "verify.py")]
+         + [ROOT / "config" / "schrodinger.json", ROOT / "reports" / "calculator.json",
+            ROOT / "reports" / "sessions.json"])
 
 
 def main() -> None:

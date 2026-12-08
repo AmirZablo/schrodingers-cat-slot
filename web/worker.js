@@ -30,15 +30,16 @@ import sys, json
 sys.path.insert(0, "/slot")
 from app.session import Session
 REPORT = json.load(open("/slot/reports/calculator.json"))
+SESSIONS = json.load(open("/slot/reports/sessions.json"))
 S = None
 
 def new_session(save_text):
     global S
     S = Session.load(save_text, report=REPORT) if save_text else Session(report=REPORT)
-    return json.dumps({"state": S.state(), "exact": REPORT, "config": S.cfg.raw})
+    return json.dumps({"state": S.state(), "exact": REPORT, "sessions": SESSIONS, "config": S.cfg.raw})
 
 def call(name, *args):
-    return json.dumps(getattr(S, name)(*args))
+    return json.dumps(getattr(S, name)(*args), allow_nan=False)
 `);
     call = py.globals.get("call");
     self.bundleMeta = bundle.meta;
@@ -109,6 +110,8 @@ const COMMANDS = {
   top_up: () => pyCall("top_up"),
   set_bet: (cents) => pyCall("set_bet", cents),
   state: () => ({ state: pyCall("state") }),
+  stats: () => pyCall("stats"),
+  debug_fill: () => pyCall("debug_fill_meter"),
   hl_start: () => startHalfLife(),
   hl_collect: () => collectHalfLife(),
   night: (spins) => runNight(spins),

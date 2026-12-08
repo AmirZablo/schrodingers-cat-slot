@@ -76,21 +76,20 @@
       <span>Deposited <b id="deposits">—</b></span>
       <span>Net <b id="net">—</b></span>
       <button id="reset" class="link">Reset session</button>
+      <button id="debug-fill" class="link debug" title="Debug: fill the Geiger meter to try Half-Life (not counted in the statistics)">debug: fill meter</button>
       <div class="legal">Play money only. RTP 96.00%. A maths portfolio piece; no real-money gambling.</div>
     </footer>
   </section>
 
   <aside class="stats" aria-label="Live statistics">
-    <h2>Live statistics</h2>
-    <p class="soon">The convergence plots come in piece&nbsp;4. For now, the raw numbers:</p>
-    <table class="mini">
-      <tr><th>Spins played</th><td id="st-spins">0</td></tr>
-      <tr><th>Staked</th><td id="st-staked">€0.00</td></tr>
-      <tr><th>Won</th><td id="st-won">€0.00</td></tr>
-      <tr><th>RTP so far</th><td id="st-rtp">—</td></tr>
-      <tr><th>Exact RTP</th><td id="st-exact">—</td></tr>
-    </table>
-    <p class="soon small">These count this page visit only.</p>
+    <div class="stats-head">
+      <h2>Live statistics</h2>
+      <div class="tabs" id="stats-tabs" role="tablist">
+        <button data-tab="you" role="tab" aria-selected="true">You</button>
+        <button data-tab="everyone" role="tab" aria-selected="false">Everyone</button>
+      </div>
+    </div>
+    <div id="stats-body" class="stats-body"></div>
   </aside>
 </main>
 
