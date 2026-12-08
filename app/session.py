@@ -115,10 +115,24 @@ class Session:
         return min(self._hl._decay_time, self._hl.t_cap) - (self.clock() - self._hl_t0)
 
     def hl_collect(self) -> dict:
-        """Collect now (also called by the worker's timer at decay or at the cap)."""
+        """The player presses Collect."""
         if self._hl is None:
             return {"error": "no Half-Life round running", "state": self.state()}
-        res = self._hl.collect(self.clock() - self._hl_t0)
+        return self._hl_settle(self.clock() - self._hl_t0)
+
+    def hl_timeout(self) -> dict:
+        """The worker's timer: the nucleus decayed, or the cap was reached.
+
+        Timers and clocks are not exact; settling at the clock's reading could
+        land a hair *before* the decay and pay the prize. So the round is
+        settled at no earlier than the event the timer was set for."""
+        if self._hl is None:
+            return {"error": "no Half-Life round running", "state": self.state()}
+        due = min(self._hl._decay_time, self._hl.t_cap)
+        return self._hl_settle(max(self.clock() - self._hl_t0, due))
+
+    def _hl_settle(self, t: float) -> dict:
+        res = self._hl.collect(t)
         self.game.finish_half_life(self.player, res)
         self._hl = None
         return {"result": res.to_dict(), "state": self.state()}

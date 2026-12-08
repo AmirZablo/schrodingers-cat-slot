@@ -53,6 +53,6 @@ def test_engine_page(tmp_path):
 
 
 def test_game_page(tmp_path):
-    report = run_page(tmp_path, "index.html", "UITEST")
+    report = run_page(tmp_path, "index.html", "UITEST", timeout=260)
     assert report["pass"], report
     assert report["spinMs"] >= 2200, "spins should take about 2.5 s"

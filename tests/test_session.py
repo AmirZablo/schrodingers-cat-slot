@@ -45,6 +45,23 @@ def test_half_life_clock_runs_in_session():
     assert res["win_cents"] >= 1000 and res["decayed_at"] is None
 
 
+def test_timer_firing_early_still_settles_as_decay():
+    """The worker's timer may fire a hair before the decay time (timer and clock
+    granularity): it must settle as a decay, never pay the prize."""
+    for seed in range(40):
+        clock = Clock()
+        s = Session(seed=seed, clock=clock)
+        s.player.meter_click_bets = [100] * s.cfg.meter_clicks
+        s.hl_start()
+        d, cap_t = s._hl._decay_time, s._hl.t_cap
+        clock.t = min(d, cap_t) - 1e-4                 # the timer is early
+        res = s.hl_timeout()["result"]
+        if d <= cap_t:
+            assert res["win_cents"] == 0 and res["decayed_at"] == d
+        else:                                          # survived to the cap: paid 256x
+            assert res["win_cents"] == 1000 * s.cfg.hl_cap_multiplier
+
+
 def test_save_load_roundtrip_continues_identically():
     a = Session(seed=4)
     for _ in range(50):

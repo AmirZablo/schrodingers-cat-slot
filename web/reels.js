@@ -7,13 +7,13 @@
 // strip, so what scrolls past is what is actually on the reel.
 
 import { symbolSVG } from "./symbols.js";
+import { ms, sleep } from "./ui.js";
 
 const ROWS = 3;
 const BASE_MS = 1100;         // first reel stops after this
 const STAGGER_MS = 280;       // each later reel stops this much later
 const TEASE_MS = 900;         // extra time when the bonus is one scatter away
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FAST = { base: 520, stagger: 130 };   // free spins: quicker, no anticipation
 
 export class Reels {
   constructor(el, strips) {
@@ -55,22 +55,24 @@ export class Reels {
     return [...this.reels[r].strip.children].slice(0, ROWS);
   }
 
-  // Spin to a result. onReelStop(r) is called as each reel lands.
-  async spin(grid, stops, mode = "base", onReelStop = () => {}) {
+  // Spin to a result. With fast (free spins) the reels stop sooner and there
+  // is no anticipation, since scatters cannot trigger anything there.
+  async spin(grid, stops, mode = "base", { fast = false, onReelStop = () => {}, onTease = () => {} } = {}) {
     this.clearMarks();
     const old = this.grid || grid;
     const h = this.reels[0].reel.clientHeight / ROWS;
     let scattersSoFar = 0;
     let extra = 0;                                  // anticipation delays every later reel too
     const landings = [];
+    let teaseFrom = 5;                              // first reel that spins on while 2 observers show
     for (let r = 0; r < 5; r++) {
       const { reel, strip } = this.reels[r];
       const tape = this.strips[mode][r];
       const L = tape.length;
-      const tease = scattersSoFar >= 2;            // 2 scatters showing: one more triggers the bonus
-      if (tease) extra += TEASE_MS;
-      const duration = BASE_MS + STAGGER_MS * r + extra;
-      const filler = Math.round(duration / 60);    // keeps the scroll speed about the same on every reel
+      const tease = !fast && scattersSoFar >= 2;   // 2 scatters showing: one more triggers the bonus
+      if (tease) { extra += TEASE_MS; teaseFrom = Math.min(teaseFrom, r); }
+      const duration = ms(fast ? FAST.base + FAST.stagger * r : BASE_MS + STAGGER_MS * r + extra);
+      const filler = Math.max(3, Math.round(duration / 60));    // keeps the scroll speed about the same on every reel
       const names = [...grid[r]];
       for (let i = 0; i < filler; i++) names.push(tape[(stops[r] + ROWS + i) % L]);
       names.push(...old[r]);
@@ -78,7 +80,7 @@ export class Reels {
       strip.replaceChildren(...names.map((s) => this.cell(s)));
       const from = -(names.length - ROWS) * h;
       reel.classList.add("spinning");
-      reel.classList.toggle("tease", tease);
+      reel.classList.remove("tease");               // lit only once the second observer has landed
       const anim = strip.animate(
         [{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }],
         { duration, easing: "cubic-bezier(.3,.08,.25,1.04)", fill: "forwards" });
@@ -86,6 +88,10 @@ export class Reels {
         strip.replaceChildren(...[...strip.children].slice(0, ROWS));
         anim.cancel();
         reel.classList.remove("spinning", "tease");
+        if (r === teaseFrom - 1) {                  // this reel showed the second observer: tease the rest
+          for (let k = teaseFrom; k < 5; k++) this.reels[k].reel.classList.add("tease");
+          onTease();
+        }
         onReelStop(r);
       }));
       scattersSoFar += grid[r].filter((s) => s === "SCAT").length;
@@ -95,23 +101,23 @@ export class Reels {
   }
 
   // Superposition collapse: every BOX turns into the same symbol at once.
-  async reveal(gridRevealed) {
+  async reveal(gridRevealed, { fast = false } = {}) {
     const boxes = [];
     this.reels.forEach((_, r) => this.cellsAt(r).forEach((c, row) => {
       if (c.dataset.sym === "BOX") boxes.push([c, gridRevealed[r][row]]);
     }));
     if (!boxes.length) return false;
     boxes.forEach(([c]) => c.classList.add("superposed"));
-    await sleep(550);
+    await sleep(fast ? 300 : 550);
     await Promise.all(boxes.map(([c, name]) => c.animate(
-      [{ transform: "rotateY(0)" }, { transform: "rotateY(90deg)" }], { duration: 160, easing: "ease-in" }).finished
+      [{ transform: "rotateY(0)" }, { transform: "rotateY(90deg)" }], { duration: ms(160), easing: "ease-in" }).finished
       .then(() => {
         c.classList.remove("superposed");
         c.dataset.sym = name;
         c.innerHTML = symbolSVG(name);
         c.classList.add("collapsed");
         return c.animate([{ transform: "rotateY(90deg)" }, { transform: "rotateY(0)" }],
-          { duration: 220, easing: "ease-out" }).finished;
+          { duration: ms(220), easing: "ease-out" }).finished;
       })));
     this.grid = gridRevealed;
     return true;

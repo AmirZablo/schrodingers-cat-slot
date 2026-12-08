@@ -166,15 +166,30 @@ const SYMBOLS = {
     <g fill="none" stroke="#c26a2c" stroke-width="3" stroke-linecap="round"><path d="M19 64 L8 82"/><path d="M81 64 L92 82"/></g>`,
 };
 
-// The comic dead cat (for Nine Lives, piece 3): upside down, X eyes, tongue out.
+// The comic dead cat: flat on its back, legs in the air, X eyes, tongue out.
 SYMBOLS.DEAD_CAT = `
-  <g transform="rotate(180 50 50)">${SYMBOLS.CAT
-    .replace(/<path d="M27 50[^>]*>|<path d="M73 50[^>]*>|<ellipse[^>]*>/g, "")}</g>
-  <g stroke="#a5e65a" stroke-width="3.5" stroke-linecap="round">
-    <line x1="56" y1="44" x2="68" y2="56"/><line x1="68" y1="44" x2="56" y2="56"/>
-    <line x1="32" y1="44" x2="44" y2="56"/><line x1="44" y1="44" x2="32" y2="56"/>
+  <ellipse cx="54" cy="90" rx="42" ry="4" fill="#000" opacity=".4"/>
+  <ellipse cx="54" cy="13" rx="15" ry="4" fill="none" stroke="#fbeaa0" stroke-width="2.2"/>
+  <g stroke="#141414" stroke-width="6.5" stroke-linecap="round">
+    <line x1="40" y1="66" x2="35" y2="31"/><line x1="50" y1="64" x2="50" y2="28"/>
+    <line x1="64" y1="64" x2="64" y2="28"/><line x1="74" y1="66" x2="79" y2="32"/>
   </g>
-  <path d="M46 24 Q50 14 54 24Z" fill="#e57a8a"/>`;
+  <g fill="#141414" stroke="${GOLD}" stroke-width="1.3">
+    <circle cx="35" cy="29" r="4.5"/><circle cx="50" cy="26" r="4.5"/><circle cx="64" cy="26" r="4.5"/><circle cx="79" cy="30" r="4.5"/>
+  </g>
+  <path d="M82 76 Q97 74 94 60 Q92 50 98 46" fill="none" stroke="#141414" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="57" cy="74" rx="28" ry="14" fill="#141414" stroke="${GOLD}" stroke-width="2.5"/>
+  <ellipse cx="57" cy="70" rx="17" ry="6" fill="#2b2b2b"/>
+  <path d="M12 80 L7 95 L19 86Z" fill="#141414" stroke="${GOLD}" stroke-width="1.5"/>
+  <path d="M27 87 L31 99 L36 85Z" fill="#141414" stroke="${GOLD}" stroke-width="1.5"/>
+  <circle cx="23" cy="74" r="15" fill="#141414" stroke="${GOLD}" stroke-width="2.5"/>
+  <g stroke="#a5e65a" stroke-width="2.6" stroke-linecap="round">
+    <line x1="14" y1="74" x2="20" y2="80"/><line x1="20" y1="74" x2="14" y2="80"/>
+    <line x1="26" y1="74" x2="32" y2="80"/><line x1="32" y1="74" x2="26" y2="80"/>
+  </g>
+  <path d="M20 64 L26 64 L23 60Z" fill="#c96f7d"/>
+  <path d="M21 64 Q20 55 25 56 Q27 58 25 64Z" fill="#e57a8a" stroke="#7a2a36" stroke-width=".8"/>
+  <g stroke="#d9b44a" stroke-width="1"><line x1="17" y1="63" x2="2" y2="58"/><line x1="29" y1="63" x2="44" y2="58"/></g>`;
 
 export const SYMBOL_NAMES = Object.keys(SYMBOLS);
 

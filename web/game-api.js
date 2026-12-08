@@ -38,6 +38,10 @@ export class GameAPI {
     (this.handlers[event] ||= []).push(handler);
   }
 
+  off(event, handler) {
+    this.handlers[event] = (this.handlers[event] || []).filter((h) => h !== handler);
+  }
+
   boot(saveText) {
     return this.send("boot", saveText);
   }

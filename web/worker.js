@@ -76,7 +76,7 @@ function startHalfLife() {
     clearTimeout(hlTimer);
     hlTimer = setTimeout(() => {
       hlTimer = null;
-      postMessage({ event: "hl_end", data: pyCall("hl_collect") });
+      postMessage({ event: "hl_end", data: pyCall("hl_timeout") });
     }, delay);
   }
   return out;
