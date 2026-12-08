@@ -2,36 +2,101 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Schrödinger's Cat: engine check</title>
-<style>
-  body { font-family: Arial, sans-serif; margin: 24px; color: #1F2A44; }
-  button { margin: 2px; padding: 6px 12px; }
-  pre { background: #f4f4f4; padding: 12px; max-height: 420px; overflow: auto; font-size: 12px; }
-  .row { margin: 8px 0; }
-  #status { font-weight: bold; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schrödinger's Cat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Josefin+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h2>Schrödinger's Cat: engine check (piece 1)</h2>
-<p>The Python engine running in your browser. Raw results only; the real interface comes next.</p>
-<div class="row" id="status">Loading Python and the engine...</div>
-<div class="row" id="summary"></div>
-<div class="row">
-  Bet <select id="bet"></select>
-  <button id="spin" disabled>Spin</button>
-  <button id="buy" disabled>Buy bonus</button>
-  <button id="topup" disabled>Top up €1,000</button>
+
+<div id="loading" class="loading">
+  <div class="loading-box">
+    <div class="loading-title">Schrödinger's Cat</div>
+    <div class="loading-atom"><svg viewBox="0 0 100 100"><use href="#s-ATOM"/></svg></div>
+    <div id="loading-msg">Loading Python in your browser…<br><small>First visit downloads about 10 MB.</small></div>
+  </div>
 </div>
-<div class="row">
-  Half-Life: <button id="hlstart" disabled>Start</button>
-  <button id="hlcollect" disabled>Collect</button> <span id="hl"></span>
+
+<main class="layout">
+  <section class="game" aria-label="Slot machine">
+    <header class="marquee">
+      <h1>Schrödinger's Cat</h1>
+      <div class="sub">5 reels · 243 ways · max win 5,000×</div>
+    </header>
+
+    <div class="pots" id="pots"></div>
+
+    <div class="cabinet">
+      <div class="reels" id="reels"></div>
+      <div class="banner" id="banner" hidden></div>
+    </div>
+
+    <div class="message" id="message" aria-live="polite">&nbsp;</div>
+
+    <div class="console">
+      <div class="meter" id="meter" title="Geiger meter: each CLICK symbol stores the bet it landed on. When it is full you play Half-Life at the average stored bet.">
+        <svg viewBox="0 0 140 84">
+          <path d="M10 74 A60 60 0 0 1 130 74" class="meter-track"/>
+          <path d="M10 74 A60 60 0 0 1 130 74" class="meter-fill" id="meter-fill"/>
+          <g id="meter-ticks"></g>
+          <line x1="70" y1="74" x2="70" y2="24" class="meter-needle" id="meter-needle"/>
+          <circle cx="70" cy="74" r="5" class="meter-hub"/>
+        </svg>
+        <div class="meter-label"><span id="meter-count">0 / 93</span><small id="meter-avg">Geiger meter</small></div>
+        <button id="hl-open" class="hl-open" hidden>Half-Life ▸</button>
+      </div>
+
+      <div class="readouts">
+        <div class="readout"><label>Balance</label><output id="balance">—</output></div>
+        <div class="readout"><label>Win</label><output id="win">—</output></div>
+        <div class="readout bet">
+          <label>Bet</label>
+          <div class="bet-row">
+            <button id="bet-down" aria-label="Lower bet">−</button>
+            <output id="bet">—</output>
+            <button id="bet-up" aria-label="Raise bet">+</button>
+          </div>
+        </div>
+      </div>
+
+      <button id="spin" class="spin" aria-label="Spin (space bar)"><span>SPIN</span></button>
+
+      <div class="side">
+        <button id="buy" class="side-btn">Bonus Buy<small id="buy-price">—</small></button>
+        <button id="topup" class="side-btn">Top up<small>+€1,000</small></button>
+      </div>
+    </div>
+
+    <footer class="session">
+      <span>Time <b id="clock">0:00</b></span>
+      <span>Spins <b id="spins">0</b></span>
+      <span>Deposited <b id="deposits">—</b></span>
+      <span>Net <b id="net">—</b></span>
+      <button id="reset" class="link">Reset session</button>
+      <div class="legal">Play money only. RTP 96.00%. A maths portfolio piece; no real-money gambling.</div>
+    </footer>
+  </section>
+
+  <aside class="stats" aria-label="Live statistics">
+    <h2>Live statistics</h2>
+    <p class="soon">The convergence plots come in piece&nbsp;4. For now, the raw numbers:</p>
+    <table class="mini">
+      <tr><th>Spins played</th><td id="st-spins">0</td></tr>
+      <tr><th>Staked</th><td id="st-staked">€0.00</td></tr>
+      <tr><th>Won</th><td id="st-won">€0.00</td></tr>
+      <tr><th>RTP so far</th><td id="st-rtp">—</td></tr>
+      <tr><th>Exact RTP</th><td id="st-exact">—</td></tr>
+    </table>
+    <p class="soon small">These count this page visit only.</p>
+  </aside>
+</main>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
 </div>
-<div class="row">
-  Leave for the night: <select id="nightn"><option>10000</option><option>100000</option><option>1000000</option></select>
-  <button id="night" disabled>Go</button> <span id="nightp"></span>
-</div>
-<div class="row"><button id="reset">Reset everything</button></div>
-<pre id="out"></pre>
-<script type="module" src="check.js"></script>
+
+<script type="module" src="app.js"></script>
 </body>
 </html>

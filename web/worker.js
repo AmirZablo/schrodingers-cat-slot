@@ -35,7 +35,7 @@ S = None
 def new_session(save_text):
     global S
     S = Session.load(save_text, report=REPORT) if save_text else Session(report=REPORT)
-    return json.dumps({"state": S.state(), "exact": REPORT})
+    return json.dumps({"state": S.state(), "exact": REPORT, "config": S.cfg.raw})
 
 def call(name, *args):
     return json.dumps(getattr(S, name)(*args))
