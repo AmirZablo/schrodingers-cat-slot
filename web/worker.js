@@ -15,7 +15,7 @@ let py = null;          // the Pyodide runtime
 let call = null;        // Python helper: call(method_name, *args) -> JSON text
 let hlTimer = null;     // fires when the nucleus decays (or at the cap)
 
-async function boot(saveText) {
+async function boot(saveText, rtp) {
   if (!py) {
     py = await loadPyodide();
     await loadNumpy();
@@ -29,22 +29,48 @@ async function boot(saveText) {
 import sys, json
 sys.path.insert(0, "/slot")
 from app.session import Session, SAVE_VERSION
-REPORT = json.load(open("/slot/reports/calculator.json"))
-SESSIONS = json.load(open("/slot/reports/sessions.json"))
+from engine.config import report_file, rtp_versions
+CONFIG = json.load(open("/slot/config/schrodinger.json"))
+VERSIONS = rtp_versions(CONFIG)
+
+def _report(kind, v):
+    try:
+        return json.load(open("/slot/reports/" + report_file(kind, v)))
+    except FileNotFoundError:
+        return None
+
+REPORTS = {v: _report("calculator", v) for v in VERSIONS}
+SESSIONS = {v: _report("sessions", v) for v in VERSIONS}
 S = None
 
-def new_session(save_text):
+def versions():
+    """What the operator menu shows for each RTP version."""
+    out = []
+    for v in VERSIONS:
+        r = REPORTS[v]
+        if r:
+            out.append({"rtp": v, "total": r["rtp"]["TOTAL"], "hit": r["stats"]["hit_frequency"],
+                        "vi": r["stats"]["volatility_index_90"], "buy_price": r["bonus_buy"]["price_x_bet"]})
+    return out
+
+from app.badges import BADGES, BONUS_BADGES
+
+def new_session(save_text, rtp):
     global S
-    S = Session.load(save_text, report=REPORT) if save_text else Session(report=REPORT)
-    return json.dumps({"state": S.state(), "exact": REPORT, "sessions": SESSIONS, "config": S.cfg.raw,
-                       "welcome": S.welcome})
+    rtp = rtp if rtp in VERSIONS else VERSIONS[0]
+    kw = {"report": REPORTS[rtp], "rtp": rtp}
+    S = Session.load(save_text, **kw) if save_text else Session(**kw)
+    return json.dumps({"state": S.state(), "exact": REPORTS[rtp], "sessions": SESSIONS[rtp] or SESSIONS[VERSIONS[0]],
+                       "config": S.cfg.raw, "welcome": S.welcome, "versions": versions(), "rtp": rtp,
+                       "badges": [{"id": k, "name": n, "desc": d, "bonus": k in BONUS_BADGES} for k, (n, d) in BADGES.items()]})
 
 def check_save(text):
     """Can this text be loaded? (for importing a save file)"""
     try:
         d = json.loads(text)
-        ok = d.get("v") == SAVE_VERSION and d.get("version") == S.cfg.raw["version"] and "player" in d
-        return json.dumps({"ok": ok, "version": d.get("version"), "credits_cents": d.get("player", {}).get("credits_cents"),
+        ok = (d.get("v") == SAVE_VERSION and d.get("version") == S.cfg.raw["version"] and "player" in d
+              and d.get("rtp", "96") in VERSIONS)
+        return json.dumps({"ok": ok, "version": d.get("version"), "rtp": d.get("rtp", "96"), "credits_cents": d.get("player", {}).get("credits_cents"),
                            "spins": d.get("player", {}).get("spins"), "saved_at": d.get("saved_at")})
     except Exception as e:
         return json.dumps({"ok": False, "error": str(e)})
@@ -55,7 +81,7 @@ def call(name, *args):
     call = py.globals.get("call");
     self.bundleMeta = bundle.meta;
   }
-  const out = JSON.parse(py.globals.get("new_session")(saveText || null));
+  const out = JSON.parse(py.globals.get("new_session")(saveText || null, rtp || "96"));
   out.meta = self.bundleMeta;
   return out;
 }
@@ -120,7 +146,7 @@ function runNight(spins) {
 }
 
 const COMMANDS = {
-  boot: (saveText) => boot(saveText),
+  boot: (saveText, rtp) => boot(saveText, rtp),
   spin: () => pyCall("spin"),
   buy: () => pyCall("buy"),
   top_up: () => pyCall("top_up"),
@@ -128,6 +154,7 @@ const COMMANDS = {
   state: () => ({ state: pyCall("state") }),
   stats: () => pyCall("stats"),
   debug_fill: () => pyCall("debug_fill_meter"),
+  demo_bonus: (kind) => pyCall("demo_bonus", kind),
   hl_start: () => startHalfLife(),
   hl_collect: () => collectHalfLife(),
   night: (spins) => runNight(spins),

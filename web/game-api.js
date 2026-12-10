@@ -1,11 +1,19 @@
 // The page's handle on the game worker: send a command, get a Promise of the reply.
 //
 //   const game = new GameAPI();
-//   const { state } = await game.boot(localStorage.getItem(SAVE_KEY));
+//   const { state } = await game.boot(localStorage.getItem(saveKey(rtp)), rtp);
 //   const { round, state } = await game.send("spin");
 //   game.on("hl_end", (result) => ...);
 
-export const SAVE_KEY = "schrodingers-cat-save";
+// RTP version: chosen by the operator (the Operator menu stores it here), or for
+// one visit with ?rtp=94 in the address. Each version keeps its own save.
+export const RTP_KEY = "schrodingers-cat-rtp";
+export function chosenRtp() {
+  return new URLSearchParams(location.search).get("rtp") || localStorage.getItem(RTP_KEY) || "96";
+}
+export function saveKey(rtp) {
+  return rtp && rtp !== "96" ? `schrodingers-cat-save-${rtp}` : "schrodingers-cat-save";
+}
 
 export class GameAPI {
   constructor(url = "worker.js") {
@@ -49,12 +57,13 @@ export class GameAPI {
     this.handlers[event] = (this.handlers[event] || []).filter((h) => h !== handler);
   }
 
-  boot(saveText) {
-    return this.send("boot", saveText);
+  boot(saveText, rtp = "96") {
+    this.rtp = rtp;
+    return this.send("boot", saveText, rtp);
   }
 
-  // Keep the session in this browser's local storage.
+  // Keep the session in this browser's local storage (one save per RTP version).
   async save() {
-    localStorage.setItem(SAVE_KEY, await this.send("save"));
+    localStorage.setItem(saveKey(this.rtp), await this.send("save"));
   }
 }

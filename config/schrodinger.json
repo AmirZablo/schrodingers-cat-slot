@@ -215,6 +215,44 @@
    }
   ]
  },
+ "rtp_variants": {
+   "_rule": "an RTP version replaces only the base-game reel strips (same lengths, same SCAT, CLICK, BOX and WILD counts) and the Bonus Buy target; everything else is shared. Built by tools/build_variants.py",
+   "default": "96",
+   "94": {
+    "bonus_buy_target_rtp": 0.94, "bonus_buy_price_x_bet": 57.0,
+    "strip_design_base": [
+     {"SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 6, "VIAL": 5, "HAMMER": 7, "ATOM": 6, "BEAKER": {"n": 6, "stack": 3}, "MAGNET": {"n": 9, "stack": 3}, "PRISM": {"n": 3, "stack": 3}, "COIL": {"n": 3, "stack": 3}},
+     {"WILD": 5, "SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 7, "VIAL": 6, "HAMMER": 8, "ATOM": 3, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 9, "stack": 3}, "PRISM": {"n": 3, "stack": 3}, "COIL": {"n": 9, "stack": 3}},
+     {"WILD": 0, "SCAT": 3, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 6, "HAMMER": 1, "ATOM": 3, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 15, "stack": 3}, "PRISM": {"n": 3, "stack": 3}, "COIL": {"n": 6, "stack": 3}},
+     {"WILD": 0, "SCAT": 2, "BOX": 3, "CLICK": 1, "CAT": 1, "VIAL": 1, "HAMMER": 5, "ATOM": 3, "BEAKER": {"n": 12, "stack": 3}, "MAGNET": {"n": 6, "stack": 3}, "PRISM": {"n": 18, "stack": 3}, "COIL": {"n": 9, "stack": 3}},
+     {"WILD": 0, "SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 1, "VIAL": 2, "HAMMER": 3, "ATOM": 7, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 6, "stack": 3}, "PRISM": {"n": 12, "stack": 3}, "COIL": {"n": 15, "stack": 3}}
+    ],
+    "reel_strips_base": [
+     ["HAMMER", "CAT", "CLICK", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "SCAT", "HAMMER", "CAT", "ATOM", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "VIAL", "CAT", "ATOM", "HAMMER", "VIAL", "PRISM", "PRISM", "PRISM", "CAT", "ATOM", "BEAKER", "BEAKER", "BEAKER", "HAMMER", "MAGNET", "MAGNET", "MAGNET", "COIL", "COIL", "COIL", "CAT", "VIAL", "HAMMER", "ATOM", "BOX", "BOX", "BOX", "HAMMER", "CAT", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+     ["HAMMER", "CAT", "WILD", "CLICK", "VIAL", "HAMMER", "SCAT", "ATOM", "CAT", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "WILD", "HAMMER", "VIAL", "MAGNET", "MAGNET", "MAGNET", "CAT", "HAMMER", "VIAL", "WILD", "CAT", "ATOM", "HAMMER", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "VIAL", "CAT", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "WILD", "CAT", "HAMMER", "VIAL", "BOX", "BOX", "BOX", "ATOM", "WILD", "COIL", "COIL", "COIL", "HAMMER", "CAT", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+     ["SCAT", "CLICK", "VIAL", "CAT", "MAGNET", "MAGNET", "MAGNET", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "HAMMER", "COIL", "COIL", "COIL", "MAGNET", "MAGNET", "MAGNET", "SCAT", "VIAL", "CAT", "ATOM", "PRISM", "PRISM", "PRISM", "MAGNET", "MAGNET", "MAGNET", "VIAL", "SCAT", "MAGNET", "MAGNET", "MAGNET", "VIAL", "CAT", "BOX", "BOX", "BOX", "COIL", "COIL", "COIL", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+     ["BEAKER", "BEAKER", "BEAKER", "HAMMER", "CLICK", "SCAT", "PRISM", "PRISM", "PRISM", "ATOM", "COIL", "COIL", "COIL", "PRISM", "PRISM", "PRISM", "HAMMER", "BEAKER", "BEAKER", "BEAKER", "PRISM", "PRISM", "PRISM", "HAMMER", "CAT", "MAGNET", "MAGNET", "MAGNET", "ATOM", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "SCAT", "PRISM", "PRISM", "PRISM", "HAMMER", "PRISM", "PRISM", "PRISM", "VIAL", "BEAKER", "BEAKER", "BEAKER", "BOX", "BOX", "BOX", "HAMMER", "ATOM", "COIL", "COIL", "COIL", "PRISM", "PRISM", "PRISM", "MAGNET", "MAGNET", "MAGNET"],
+     ["ATOM", "CLICK", "HAMMER", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "SCAT", "ATOM", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "ATOM", "PRISM", "PRISM", "PRISM", "VIAL", "HAMMER", "CAT", "MAGNET", "MAGNET", "MAGNET", "ATOM", "COIL", "COIL", "COIL", "PRISM", "PRISM", "PRISM", "ATOM", "COIL", "COIL", "COIL", "HAMMER", "ATOM", "BOX", "BOX", "BOX", "PRISM", "PRISM", "PRISM", "VIAL", "COIL", "COIL", "COIL", "ATOM", "MAGNET", "MAGNET", "MAGNET"]
+    ]
+   },
+   "92": {
+    "bonus_buy_target_rtp": 0.92, "bonus_buy_price_x_bet": 58.3,
+    "strip_design_base": [
+     {"SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 2, "VIAL": 9, "HAMMER": 7, "ATOM": 6, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 9, "stack": 3}, "PRISM": {"n": 3, "stack": 3}, "COIL": {"n": 6, "stack": 3}},
+     {"WILD": 5, "SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 6, "VIAL": 5, "HAMMER": 8, "ATOM": 5, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 9, "stack": 3}, "PRISM": {"n": 3, "stack": 3}, "COIL": {"n": 9, "stack": 3}},
+     {"WILD": 0, "SCAT": 3, "BOX": 3, "CLICK": 1, "CAT": 3, "VIAL": 6, "HAMMER": 1, "ATOM": 3, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 12, "stack": 3}, "PRISM": {"n": 3, "stack": 3}, "COIL": {"n": 9, "stack": 3}},
+     {"WILD": 0, "SCAT": 2, "BOX": 3, "CLICK": 1, "CAT": 1, "VIAL": 1, "HAMMER": 2, "ATOM": 3, "BEAKER": {"n": 15, "stack": 3}, "MAGNET": {"n": 6, "stack": 3}, "PRISM": {"n": 18, "stack": 3}, "COIL": {"n": 9, "stack": 3}},
+     {"WILD": 0, "SCAT": 1, "BOX": 3, "CLICK": 1, "CAT": 1, "VIAL": 1, "HAMMER": 3, "ATOM": 8, "BEAKER": {"n": 3, "stack": 3}, "MAGNET": {"n": 6, "stack": 3}, "PRISM": {"n": 12, "stack": 3}, "COIL": {"n": 15, "stack": 3}}
+    ],
+    "reel_strips_base": [
+     ["HAMMER", "VIAL", "CLICK", "ATOM", "SCAT", "HAMMER", "VIAL", "BEAKER", "BEAKER", "BEAKER", "CAT", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "COIL", "COIL", "COIL", "VIAL", "ATOM", "HAMMER", "VIAL", "PRISM", "PRISM", "PRISM", "ATOM", "HAMMER", "VIAL", "MAGNET", "MAGNET", "MAGNET", "CAT", "VIAL", "HAMMER", "ATOM", "BOX", "BOX", "BOX", "COIL", "COIL", "COIL", "VIAL", "HAMMER", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+     ["HAMMER", "CAT", "WILD", "CLICK", "ATOM", "VIAL", "HAMMER", "SCAT", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "CAT", "WILD", "HAMMER", "MAGNET", "MAGNET", "MAGNET", "ATOM", "VIAL", "CAT", "HAMMER", "WILD", "ATOM", "HAMMER", "VIAL", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "CAT", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "WILD", "ATOM", "CAT", "VIAL", "HAMMER", "BOX", "BOX", "BOX", "WILD", "COIL", "COIL", "COIL", "CAT", "HAMMER", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+     ["SCAT", "CLICK", "VIAL", "CAT", "ATOM", "BEAKER", "BEAKER", "BEAKER", "COIL", "COIL", "COIL", "MAGNET", "MAGNET", "MAGNET", "VIAL", "HAMMER", "SCAT", "VIAL", "MAGNET", "MAGNET", "MAGNET", "CAT", "ATOM", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "VIAL", "SCAT", "MAGNET", "MAGNET", "MAGNET", "VIAL", "CAT", "BOX", "BOX", "BOX", "ATOM", "COIL", "COIL", "COIL", "VIAL", "MAGNET", "MAGNET", "MAGNET"],
+     ["BEAKER", "BEAKER", "BEAKER", "CLICK", "SCAT", "PRISM", "PRISM", "PRISM", "HAMMER", "ATOM", "COIL", "COIL", "COIL", "BEAKER", "BEAKER", "BEAKER", "PRISM", "PRISM", "PRISM", "PRISM", "PRISM", "PRISM", "BEAKER", "BEAKER", "BEAKER", "CAT", "MAGNET", "MAGNET", "MAGNET", "ATOM", "COIL", "COIL", "COIL", "SCAT", "PRISM", "PRISM", "PRISM", "BEAKER", "BEAKER", "BEAKER", "HAMMER", "PRISM", "PRISM", "PRISM", "VIAL", "BEAKER", "BEAKER", "BEAKER", "BOX", "BOX", "BOX", "ATOM", "COIL", "COIL", "COIL", "PRISM", "PRISM", "PRISM", "MAGNET", "MAGNET", "MAGNET"],
+     ["ATOM", "CLICK", "HAMMER", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "SCAT", "ATOM", "BEAKER", "BEAKER", "BEAKER", "ATOM", "COIL", "COIL", "COIL", "PRISM", "PRISM", "PRISM", "HAMMER", "ATOM", "CAT", "MAGNET", "MAGNET", "MAGNET", "COIL", "COIL", "COIL", "ATOM", "PRISM", "PRISM", "PRISM", "ATOM", "COIL", "COIL", "COIL", "HAMMER", "VIAL", "ATOM", "BOX", "BOX", "BOX", "PRISM", "PRISM", "PRISM", "COIL", "COIL", "COIL", "ATOM", "MAGNET", "MAGNET", "MAGNET"]
+    ]
+   }
+  },
  "reel_strips": {
    "base": [
     ["HAMMER", "CAT", "CLICK", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "SCAT", "HAMMER", "CAT", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET", "HAMMER", "CAT", "ATOM", "VIAL", "HAMMER", "PRISM", "PRISM", "PRISM", "CAT", "ATOM", "BEAKER", "BEAKER", "BEAKER", "VIAL", "MAGNET", "MAGNET", "MAGNET", "COIL", "COIL", "COIL", "HAMMER", "CAT", "ATOM", "VIAL", "BOX", "BOX", "BOX", "HAMMER", "CAT", "ATOM", "VIAL", "MAGNET", "MAGNET", "MAGNET"],

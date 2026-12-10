@@ -23,6 +23,8 @@ import numpy as np
 from engine.config import GameConfig
 
 from .features import hold_win, nine_lives
+from .badges import badge_odds, nl_length_pmf, nl_occupancy, nl_spectrum
+from simulator.stats import AHEAD_K, FAN_BINS, FAN_STEP, NL_LEN_MAX, NL_T, fan_edges
 from .reels import closed_form, enumerate_spin
 
 GRID = 1 << 20        # tenths of bet: 104,857x bet; mass beyond it is reported
@@ -44,6 +46,11 @@ class Report:
     ways_by_symbol: dict = field(default_factory=dict)
     ccdf: dict = field(default_factory=dict)          # x (bets) -> P(round win >= x)
     checks: dict = field(default_factory=dict)
+    badges: dict = field(default_factory=dict)        # badge id -> exact odds (calculator/badges.py)
+    batch_law: dict = field(default_factory=dict)     # batch size -> exact law of a batch's RTP (lab CLT panel)
+    return_ge: dict = field(default_factory=dict)     # x (bets) -> share of the reels RTP paid by wins >= x
+    ahead: dict = field(default_factory=dict)         # n -> P(n spins return at least their stake), lab panel
+    return_fan: dict = field(default_factory=dict)    # quantiles of the return of n spins, and P(return >= y) on a grid
 
     round_pmf: object = None                          # capped round distribution (not serialised)
 
@@ -126,6 +133,10 @@ def compute(cfg: GameConfig) -> Report:
         },
     }
 
+    # ---------------- badges (the You tab): exact odds of each first-time event
+    rep.badges = badge_odds(cfg, float(p_trig), nl.p_delta, float(hw.p_grand), round_pmf, tail,
+                            float(fills_per_spin))
+
     # ---------------- RTP summary
     base_ways = float(base_cf.ways_ev) / 10
     base_scat = float(base_cf.scatter_ev) / 10
@@ -155,6 +166,9 @@ def compute(cfg: GameConfig) -> Report:
             "ev_bets": float(nl.ev) / 10, "expected_spins": float(nl.expected_spins),
             "p_free_spin_wins": float(nl.p_win), "lives_drift_per_spin": float(nl.drift),
             "p_lives_change": {str(k): float(v) for k, v in sorted(nl.p_delta.items())},
+            "length_pmf": nl_length_pmf(cfg, nl.p_delta, NL_LEN_MAX),
+            "occupancy": nl_occupancy(cfg, nl.p_delta, NL_T),
+            "spectrum": nl_spectrum(cfg, nl.p_delta),
         },
         "hold_and_win": {
             "ev_bets": float(hw.ev) / 10, "expected_respins": float(hw.expected_respins),
@@ -194,8 +208,77 @@ def compute(cfg: GameConfig) -> Report:
         rep.buckets.append({"range": label, "lo": lo, "hi": hi, "p": pr, "one_in": (1 / pr) if pr > 0 else None,
                             "rtp_share": float((xs[sel] * full[sel]).sum())})
     surv = np.cumsum(full[::-1])[::-1]
+    paid = np.cumsum((xs * full)[::-1])[::-1]              # sum of x p(x) over wins >= x
     for xv in sorted(set(np.round(np.logspace(-1, math.log10(cfg.max_win_x), 61), 1))):
-        rep.ccdf[str(xv)] = float(surv[min(len(surv) - 1, int(round(xv * 10)))])
+        i = min(len(surv) - 1, int(round(xv * 10)))
+        rep.ccdf[str(xv)] = float(surv[i])
+        rep.return_ge[str(xv)] = float(paid[i] / paid[0])
 
     rep.ways_by_symbol = {s: [float(v) / 10 for v in terms] for s, terms in base_cf.ways_by_symbol.items()}
+    rep.batch_law = {str(b): batch_law(full, b, rep.rtp["Half-Life"] + rep.rtp["jackpots"]) for b in BATCH_SIZES}
+    rep.ahead, rep.return_fan = ahead_curve(full, rep.rtp["Half-Life"] + rep.rtp["jackpots"])
     return rep
+
+
+AHEAD_N = (1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200, 300, 500, 700, 1_000, 1_500, 2_000,
+           3_000, 5_000, 7_000, 10_000, 15_000, 20_000, 30_000, 50_000, 70_000, 100_000)
+FAN_Q = (0.99, 0.95, 0.75, 0.5, 0.25, 0.05, 0.01)     # contour levels: P(return >= y) = q
+
+
+def ahead_curve(round_pmf: np.ndarray, shift: float) -> tuple[dict, dict]:
+    """The session return of n spins, R_n = S_n / n + shift, with S_n the reels-and-bonus win of n
+    independent rounds and shift = Half-Life + jackpot RTP (those two counted at their average value).
+    The law of S_n is phi^n on a periodic grid of tenths of the bet, inverted by FFT; the period is
+    several times the largest threshold read, so the mass that folds back is negligible.
+
+    Returns (ahead, fan):
+      ahead[n] = P(R_n >= 1), the chance of being ahead;
+      fan = {"n", "q", "y": {q: [y_q(n)]}, "sv": [[P(R_n >= j * FAN_STEP)]], "step", "shift"}, where
+      y_q(n) is the largest return reached with probability at least q (an upper quantile: the
+      contour of P(R_n >= y) at level q), sv is that probability on the lab's bins (sv[n][j] =
+      P(R_n >= j * FAN_STEP)), from which the panel reads the chance of being ahead by 0%, 10% and 50%."""
+    ahead, ys, sv = {}, {str(q): [] for q in FAN_Q}, {}
+    k = np.arange(len(round_pmf))
+    for n in AHEAD_N:
+        edges = fan_edges(n, shift)
+        top = edges[-1]
+        N = max(1 << 20, 1 << int(math.ceil(math.log2(4 * top + 1))))
+        folded = np.bincount(k % N, weights=round_pmf, minlength=N)
+        S = np.clip(np.fft.irfft(np.fft.rfft(folded) ** n, N), 0.0, None) if n > 1 else folded
+        surv = np.clip(1.0 - np.concatenate(([0.0], np.cumsum(S)[:-1])), 0.0, 1.0)   # surv[i] = P(S_n >= i)
+        need = int(math.ceil((1.0 - shift) * n * 10 - 1e-9))
+        ahead[str(n)] = float(surv[need])
+        for q in FAN_Q:
+            i = int(np.nonzero(surv >= q)[0][-1])            # surv is non-increasing
+            ys[str(q)].append(round(i / (10 * n) + shift, 5))
+        sv[str(n)] = [float(f"{surv[e]:.5g}") for e in edges]
+    fan = {"n": list(AHEAD_N), "q": list(FAN_Q), "y": ys, "sv": sv, "step": FAN_STEP, "shift": shift}
+    return ahead, fan
+
+
+BATCH_SIZES = (100, 1_000, 10_000)     # the lab's batches: a night of 10^4, 10^5 or 10^6 spins in 100 batches
+
+
+def batch_law(round_pmf: np.ndarray, B: int, shift: float, top: float = 10.0, step: float = 0.005) -> dict:
+    """Exact law of the RTP of a batch of B rounds: the mean of B independent round wins.
+    The characteristic function of the sum is phi^B; on a periodic grid of N tenths of the bet
+    (sums up to top * B bets) that is the DFT of the folded pmf raised to the power B. Mass beyond
+    the period (a batch returning over top x 100%) folds back; it is reported. The jackpot and
+    Half-Life parts of a batch (paid plus change in accrued value) are nearly constant per spin,
+    so they enter as a shift by their RTPs. Returned on bins of `step` (in RTP units) up to `top`,
+    with the mass `beyond` it."""
+    N = max(int(round(top * B * 10)), 1 << 20)               # a long period: little mass folds back
+    k = np.arange(len(round_pmf))
+    folded = np.bincount(k % N, weights=round_pmf, minlength=N)
+    S = np.clip(np.fft.irfft(np.fft.rfft(folded) ** B, N), 0.0, None)
+    mean = np.arange(N) / (10 * B)                          # RTP of the batch (reels part)
+    nb = int(round(top / step))
+    keep = mean < top                                       # the shown range; the rest is the tail beyond
+    pmf = np.bincount((mean[keep] / step).astype(int), weights=S[keep], minlength=nb)[:nb]
+    beyond = max(0.0, float(S.sum() - pmf.sum()))
+    x = k / 10
+    m1 = float((x * round_pmf).sum()); m2 = float((x * x * round_pmf).sum()); m3 = float((x ** 3 * round_pmf).sum())
+    var = m2 - m1 * m1
+    skew = (m3 - 3 * m1 * var - m1 ** 3) / var ** 1.5
+    return {"step": step, "shift": shift, "pmf": [float(f"{v:.4g}") for v in pmf], "beyond": beyond,
+            "sd": math.sqrt(var / B), "skew": skew / math.sqrt(B)}

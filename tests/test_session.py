@@ -107,3 +107,49 @@ def test_welcome_back_reports_a_half_life_settled_on_load():
     w = s2.welcome
     assert w["saved_at"] > 0 and w["half_life_settled"] is not None
     assert Session.load(text.replace('"version": "', '"version": "old-')).welcome["incompatible"]
+
+
+def test_demo_bonus_is_not_paid_or_counted():
+    """The developer menu's demo bonuses: the screens play, but no money moves and nothing is recorded."""
+    from app.session import Session
+    s = Session(seed=5)
+    before_state, before_stats = s.state(), s.stats()
+    for kind in ("alive", "dead", "alive", "dead"):
+        out = s.demo_bonus(kind)
+        assert out["round"]["kind"] == "demo"
+        assert out["round"]["feature"]["feature"] == ("nine_lives" if kind == "alive" else "hold_and_win")
+        assert out["badges"] == []
+    after = s.state()
+    assert after["credits_cents"] == before_state["credits_cents"]
+    assert after["net_cents"] == before_state["net_cents"]
+    assert s.stats()["you"] == before_stats["you"]
+    assert "error" in s.demo_bonus("both")
+
+
+def test_demo_meter_fill_is_not_paid_or_counted_even_after_a_reload():
+    """A developer-filled meter gives a Half-Life round that pays nothing and records nothing,
+    also when the page is reloaded mid-round (the flag is part of the save)."""
+    clock = Clock()
+    s = Session(seed=9, clock=clock)
+    strip = lambda y: {k: v for k, v in y.items() if k != "debug_fills"}    # the demo counter is meant to move
+    credits, you = s.state()["credits_cents"], strip(s.stats()["you"])
+    s.debug_fill_meter()
+    s.hl_start()
+    clock.t += 1.0
+    out = s.hl_collect()
+    assert out["demo"] and out["badges"] == []
+    assert s.state()["credits_cents"] == credits and strip(s.stats()["you"]) == you
+
+    s.debug_fill_meter()
+    s.hl_start()
+    clock.t += 0.5
+    t = Session.load(s.save(), seed=1, clock=clock)          # reload mid-round
+    assert t.welcome["demo"] is True
+    assert t.state()["credits_cents"] == credits and strip(t.stats()["you"]) == you
+    assert not t.state()["half_life_pending"]
+
+
+def test_a_damaged_save_starts_fresh_instead_of_failing():
+    for text in ("<html>404</html>", "", "{}", '{"v": 1', json.dumps({"v": 0, "version": "x"})):
+        s = Session.load(text, seed=1)
+        assert s.welcome["incompatible"] and s.state()["credits_cents"] == START_CREDITS_CENTS

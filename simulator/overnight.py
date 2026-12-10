@@ -29,7 +29,9 @@ from dataclasses import dataclass, field
 
 from engine import Game, PlayerState, WorldState
 
-from .stats import SimStats
+from engine.jackpots import _adds
+
+from .stats import HL_BIN, SimStats
 
 
 def new_stats(game: Game, report: dict | None = None) -> SimStats:
@@ -40,7 +42,13 @@ def new_stats(game: Game, report: dict | None = None) -> SimStats:
         mx = game.cfg.max_win_x
         xs = [b for b in (0, 1, 2, 5, 10, 20, 50, 100, 250, 500, 1000, 2500) if b < mx] + [mx]
         edges = [(0, 0)] + list(zip(xs, xs[1:] + [None]))
-    return SimStats(bucket_edges=edges, max_win_x=game.cfg.max_win_x, grand_x=game.cfg.hw_grand_x)
+    st = SimStats(bucket_edges=edges, max_win_x=game.cfg.max_win_x, grand_x=game.cfg.hw_grand_x,
+                  nl_start=game.cfg.nl_start_lives)
+    st.stops = [[0] * len(s) for s in game.cfg.strips["base"]]
+    st.hl_T = [0] * (int(round(game.cfg.hl_cap_half_lives / HL_BIN)) + 1)
+    if report is not None:     # "ahead" blocks count Half-Life and jackpots at their average value
+        st.ahead_thr = 1.0 - report["rtp"]["Half-Life"] - report["rtp"]["jackpots"]
+    return st
 
 
 @dataclass
@@ -51,7 +59,7 @@ class Overnight:
     bet_cents: int
     total_spins: int
     hl_target_multiplier: float = 1.0      # lab players' Half-Life strategy: collect at m x B
-    batch_spins: int = 0                   # spins per batch for batch-means errors (0: total/50)
+    batch_spins: int = 0                   # spins per batch for batch-means errors (0: total/100)
     stats: SimStats | None = None
     done: int = 0
     pots_before: dict = field(default_factory=dict)
@@ -61,7 +69,7 @@ class Overnight:
             self.stats = new_stats(self.game)
             self.stats.bet_cents = self.bet_cents
         if not self.batch_spins:
-            self.batch_spins = max(1, self.total_spins // 50)
+            self.batch_spins = max(1, self.total_spins // 100)
         self.pots_before = self.world.public_view()
         self._h_last = self._h()
 
@@ -94,8 +102,14 @@ class Overnight:
         game, world, lab, st = self.game, self.world, self.lab, self.stats
         end = min(self.total_spins, self.done + n)
         while self.done < end:
+            before = {name: p.level_micro for name, p in world.pots.items()}
             r = game.spin(lab, world, self.bet_cents)
-            hl = game.play_half_life(lab, world, self.hl_target_multiplier) if r.half_life_pending else None
+            st.record_pots(game.cfg, before, _adds(game.cfg, self.bet_cents), {d.tier: d.win_cents for d in r.jackpots})
+            hl = None
+            if r.half_life_pending:   # the lab collects at m x B; the decay time is recorded for the Half-Life panel
+                rnd = game.start_half_life(lab, world)
+                st.record_decay(rnd.decay_time / rnd.tau, game.cfg.hl_cap_half_lives)
+                hl = game.finish_half_life(lab, rnd.collect_at_multiplier(float(self.hl_target_multiplier)))
             st.record(r, hl)
             self.done += 1
             if self.done % self.batch_spins == 0:

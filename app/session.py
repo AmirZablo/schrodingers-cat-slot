@@ -17,7 +17,12 @@ import time
 from typing import Callable
 
 from engine import Game, GameError, PlayerState, WorldState
+from engine.config import load_config, report_file
 from engine.half_life import HalfLifeResult, HalfLifeRound
+from engine.game import RoundResult
+from engine.hold_win import play_hold_win
+from engine.nine_lives import play_nine_lives
+from engine.rng import Rng
 from simulator.overnight import Overnight, new_stats
 
 from .tracker import Tracker
@@ -26,16 +31,21 @@ START_CREDITS_CENTS = 100_000          # €1,000 of play money
 TOP_UP_CENTS = 100_000
 NIGHT_CHOICES = (10_000, 100_000, 1_000_000)
 SAVE_VERSION = 1
-REPORT_PATH = Path(__file__).resolve().parent.parent / "reports" / "calculator.json"
+REPORTS = Path(__file__).resolve().parent.parent / "reports"
 
 
 class Session:
+    """`rtp` picks the RTP version ("96", "94", "92"); each version is a separate
+    game with its own save, pots and statistics, as on an operator's server."""
+
     def __init__(self, seed: int | None = None, clock: Callable[[], float] = time.monotonic,
-                 report: dict | None = None):
-        self.game = Game()
+                 report: dict | None = None, rtp: str | None = None):
+        self.game = Game(load_config(rtp=rtp))
         self.cfg = self.game.cfg
+        self.rtp = self.cfg.raw.get("rtp_version", "96")
         self.clock = clock
-        self.report = report if report is not None else json.loads(REPORT_PATH.read_text())
+        self.report = (report if report is not None
+                       else json.loads((REPORTS / report_file("calculator", rtp)).read_text()))
         self.world = WorldState.new(self.cfg, seed if seed is not None else secrets.randbits(63))
         self.player = PlayerState("you", START_CREDITS_CENTS)
         self.lab = PlayerState("lab", 0, allow_negative=True)
@@ -90,16 +100,16 @@ class Session:
             r = self.game.spin(self.player, self.world, self.bet_cents)
         except GameError as e:
             return {"error": str(e), "state": self.state()}
-        self.tracker.record_round(r, self.player.credits_cents, self.deposits_cents)
-        return {"round": r.to_dict(), "state": self.state()}
+        new = self.tracker.record_round(r, self.player.credits_cents, self.deposits_cents)
+        return {"round": r.to_dict(), "badges": new, "state": self.state()}
 
     def buy(self) -> dict:
         try:
             r = self.game.buy_bonus(self.player, self.world, self.bet_cents)
         except GameError as e:
             return {"error": str(e), "state": self.state()}
-        self.tracker.record_round(r, self.player.credits_cents, self.deposits_cents)
-        return {"round": r.to_dict(), "state": self.state()}
+        new = self.tracker.record_round(r, self.player.credits_cents, self.deposits_cents)
+        return {"round": r.to_dict(), "badges": new, "state": self.state()}
 
     def top_up(self) -> dict:
         self.player.credits_cents += TOP_UP_CENTS
@@ -107,15 +117,37 @@ class Session:
         return {"state": self.state()}
 
     def debug_fill_meter(self) -> dict:
-        """DEBUG ONLY: fill the Geiger meter at the current bet, to try Half-Life.
-        The round it gives is kept out of the statistics (it was not earned by
-        spinning); its money still goes through your account and ledger."""
+        """DEVELOPER DEMO: fill the Geiger meter at the current bet, to try Half-Life. The clicks
+        were not earned by spinning, so the round it gives is not paid and not counted (balance,
+        statistics, badges); the flag is saved, so a reload cannot turn it into a real round."""
         p, n = self.player, self.cfg.meter_clicks
         missing = n - len(p.meter_click_bets)
         if missing > 0:
             p.meter_click_bets.extend([self.bet_cents] * missing)
             self._debug_meter = True
         return {"state": self.state()}
+
+    def demo_bonus(self, kind: str) -> dict:
+        """DEVELOPER DEMO: play Nine Lives ("alive") or Hold & Win ("dead") at the current bet, to see
+        the bonus screens without waiting ~186 spins. Nothing is charged or paid, nothing reaches
+        the statistics or badges, and it draws on its own RNG so the game's sequence is untouched."""
+        if kind not in ("alive", "dead"):
+            return {"error": "kind must be 'alive' or 'dead'", "state": self.state()}
+        if self._hl is not None or self.game.half_life_pending(self.player):
+            return {"error": "finish the Half-Life round first", "state": self.state()}
+        if not hasattr(self, "_demo_rng"):
+            self._demo_rng = Rng(secrets.randbits(64))
+        bet, cfg = self.bet_cents, self.cfg
+        cap = cfg.max_win_x * bet
+        res = RoundResult("demo", bet, 0, None, bonus_choice=kind)
+        res.feature = (play_nine_lives(cfg, self._demo_rng, bet, cap) if kind == "alive"
+                       else play_hold_win(cfg, self._demo_rng, bet, cap))
+        res.reels_win_cents = min(res.feature.win_cents, cap)
+        res.capped = res.reels_win_cents >= cap
+        res.credits_after = self.player.credits_cents          # not paid
+        res.meter_after = len(self.player.meter_click_bets)
+        res.pots_after = self.world.public_view()
+        return {"round": res.to_dict(), "badges": [], "state": self.state()}
 
     # Half-Life: the clock runs here (in the worker), not in the page.
     def hl_start(self) -> dict:
@@ -153,11 +185,13 @@ class Session:
 
     def _hl_settle(self, t: float) -> dict:
         res = self._hl.collect(t)
-        self.game.finish_half_life(self.player, res)
+        demo = self._debug_meter
+        if not demo:                                  # a developer-filled meter is not paid
+            self.game.finish_half_life(self.player, res)
         self._hl = None
-        self.tracker.record_half_life(res, self.player.credits_cents, self.deposits_cents, debug=self._debug_meter)
+        new = self.tracker.record_half_life(res, self.player.credits_cents, self.deposits_cents, debug=demo)
         self._debug_meter = False
-        return {"result": res.to_dict(), "state": self.state()}
+        return {"result": res.to_dict(), "badges": new, "demo": demo, "state": self.state()}
 
     # Leave for the night: the lab plays; your account and meter are untouched.
     def night_start(self, spins: int) -> dict:
@@ -170,7 +204,7 @@ class Session:
 
     def night_step(self, n: int = 2_000) -> dict:
         if self._night is None:
-            return {"error": "no night running"}
+            return {"error": "no night running", "finished": True}   # never leave a caller looping
         on = self._night
         before = dict(on.stats.jackpot_drops)
         snap = on.step(n)
@@ -209,7 +243,8 @@ class Session:
         # A running Half-Life round is stored as what collecting now would pay
         # (a disconnect counts as collecting); saving does not end the round.
         hl = self._hl.collect(self.clock() - self._hl_t0).to_dict() if self._hl else None
-        return json.dumps({"v": SAVE_VERSION, "version": self.cfg.raw["version"], "half_life_settle": hl,
+        return json.dumps({"v": SAVE_VERSION, "version": self.cfg.raw["version"], "rtp": self.rtp,
+                           "half_life_settle": hl, "debug_meter": self._debug_meter,
                            "saved_at": time.time(),
                            "world": self.world.to_dict(), "player": self.player.to_dict(),
                            "lab": self.lab.to_dict(), "deposits_cents": self.deposits_cents,
@@ -217,11 +252,24 @@ class Session:
 
     @classmethod
     def load(cls, text: str, **kw) -> "Session":
+        """Restore a save. An unreadable or damaged save never blocks the game: it starts fresh."""
+        try:
+            return cls._load(text, **kw)
+        except Exception:                 # corrupt JSON, missing keys, wrong types...
+            s = cls(**kw)
+            s.welcome = {"incompatible": True, "corrupt": True}
+            return s
+
+    @classmethod
+    def _load(cls, text: str, **kw) -> "Session":
         d = json.loads(text)
         s = cls(**kw)
         if d.get("v") != SAVE_VERSION or d.get("version") != s.cfg.raw["version"]:
             s.welcome = {"incompatible": True, "save_version": d.get("version")}
             return s                      # incompatible save: start fresh
+        if d.get("rtp", "96") != s.rtp:      # a save of another RTP version: never mix them
+            s.welcome = {"incompatible": True, "save_version": d.get("version"), "save_rtp": d.get("rtp", "96")}
+            return s
         s.world = WorldState.from_dict(d["world"])
         s.player = PlayerState.from_dict(d["player"])
         s.lab = PlayerState.from_dict(d["lab"])
@@ -229,9 +277,12 @@ class Session:
         s.bet_cents = d["bet_cents"]
         if d.get("tracker"):
             s.tracker = Tracker.from_dict(s.game, s.report, d["tracker"])
-        s.welcome = {"saved_at": d.get("saved_at"), "half_life_settled": d.get("half_life_settle")}
+        s._debug_meter = d.get("debug_meter", False)
+        s.welcome = {"saved_at": d.get("saved_at"), "half_life_settled": d.get("half_life_settle"), "demo": s._debug_meter}
         if d.get("half_life_settle"):
             res = HalfLifeResult(**{k: v for k, v in d["half_life_settle"].items() if k != "feature"})
-            s.game.finish_half_life(s.player, res)
-            s.tracker.record_half_life(res, s.player.credits_cents, s.deposits_cents)
+            if not s._debug_meter:
+                s.game.finish_half_life(s.player, res)
+            s.tracker.record_half_life(res, s.player.credits_cents, s.deposits_cents, debug=s._debug_meter)
+            s._debug_meter = False
         return s

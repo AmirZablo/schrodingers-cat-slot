@@ -11,6 +11,8 @@
 //   bars  {bars: [{x0, x1, y, title}], cls}  rectangles from the axis up to y
 //   dots  {pts: [[x,y,title]], cls, r}
 //   hline {y, cls, label}
+//   errs  {pts: [[x, y, lo, hi, title]], cls}   data points with vertical error bars
+//   cells {cells: [{x0, x1, y0, y1, v, title}], cls}   heatmap rectangles, v in [0, 1] sets the opacity
 // Points outside the axis range are clipped by an SVG clip path.
 
 const PAD = { l: 46, r: 12, t: 10, b: 30 };
@@ -89,6 +91,19 @@ export function chart(spec) {
         const x0 = X(b.x0), x1 = X(b.x1), top = Y(b.y);
         body += `<rect class="bar ${cls}" x="${x0 + 1}" width="${Math.max(1, x1 - x0 - 2)}" y="${top}" height="${Y(base) - top}">`
           + (b.title ? `<title>${esc(b.title)}</title>` : "") + `</rect>`;
+      }
+    } else if (L.type === "cells") {
+      for (const c of L.cells) {
+        const x0 = X(c.x0), x1 = X(c.x1), y0 = Y(c.y0), y1 = Y(c.y1);
+        body += `<rect class="hcell ${cls}" x="${x0}" width="${x1 - x0 + 0.3}" y="${y1}" height="${y0 - y1 + 0.3}" fill-opacity="${c.v.toFixed(3)}">`
+          + (c.title ? `<title>${esc(c.title)}</title>` : "") + `</rect>`;
+      }
+    } else if (L.type === "errs") {
+      for (const [a, b, lo, hi, t] of L.pts) {
+        const cx = X(a);
+        body += `<g class="err ${cls}"><line x1="${cx}" x2="${cx}" y1="${Y(lo)}" y2="${Y(hi)}"/>`
+          + `<line x1="${cx - 2.5}" x2="${cx + 2.5}" y1="${Y(lo)}" y2="${Y(lo)}"/><line x1="${cx - 2.5}" x2="${cx + 2.5}" y1="${Y(hi)}" y2="${Y(hi)}"/>`
+          + `<circle cx="${cx}" cy="${Y(b)}" r="2.6">${t ? `<title>${esc(t)}</title>` : ""}</circle></g>`;
       }
     } else if (L.type === "dots") {
       for (const [a, b, t] of L.pts) {

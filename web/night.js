@@ -1,4 +1,4 @@
-// Leave for the night: the lab's players (the simulator) play on the same
+// Leave for the night (a developer verification tool, themed): the lab's players (the simulator) play on the same
 // machine while you are away. Your balance and Geiger meter are untouched; the
 // shared jackpot pots are not: they grow and drop with every lab spin.
 
@@ -28,14 +28,16 @@ function potsHTML(pots, cfg) {
 export async function leaveForTheNight(api, S, cfg) {
   const bet = S.bet_cents;
   const choice = await modal(`<h3>Leave for the night</h3>
+    <p class="dev-note"><b>Developer tool.</b> This is themed like the game but is not a player feature: it runs the
+    simulator to verify the maths, at a speed no player could reach. A real casino game would not offer it.</p>
     <p>While you are away, the lab's players keep playing this machine at your bet, <b>${eur(bet)}</b>.
     They are the simulator: the same engine, the same reels, the same random stream.</p>
     <p>They play on the <b>same jackpot pots</b> you see above the reels, so the pots will have grown or dropped when you come back.
     Your balance and your Geiger meter are not touched.</p>
-    <p class="small">Their results collect in the <b>Everyone</b> tab: the law of large numbers at work,
-    next to your own single path.</p>`,
-    [{ id: "no", label: "Stay" },
-     ...CHOICES.map((n) => ({ id: String(n), label: `${sup[n]} spins<small>≈ ${hours(n)} of play · ${Math.max(1, Math.round(n / SPINS_PER_SEC))} s here</small>`, primary: n === 100_000 }))],
+    <p class="small">Their results collect in the <b>Lab</b> tab, which counts only the lab's spins: the law of large numbers at work,
+    next to your own single path in the <b>You</b> tab.</p>`,
+    [{ id: "no", label: "Stay", primary: true },
+     ...CHOICES.map((n) => ({ id: String(n), label: `${sup[n]} spins<small>≈ ${hours(n)} of play · ${Math.max(1, Math.round(n / SPINS_PER_SEC))} s here</small>` }))],
     "night-choice");
   if (choice === "no") return null;
   const total = Number(choice);
@@ -104,6 +106,6 @@ export async function morningReport(out, cfg) {
     </div>
     <table class="report-pots">${potRows}</table>
     <p class="small">${drops.length ? "The pots you see now are what the lab's players left behind." : "No jackpot dropped tonight."}
-    The lab's RTP includes the value still waiting in the pots and meter. Its results are now in the <b>Everyone</b> tab.</p>`,
-    [{ id: "game", label: "Back to the game" }, { id: "everyone", label: "See the Everyone tab", primary: true }], "night-report");
+    The lab's RTP includes the value still waiting in the pots and meter. Its results are now in the <b>Lab</b> tab.</p>`,
+    [{ id: "game", label: "Back to the game" }, { id: "lab", label: "See the Lab tab", primary: true }], "night-report");
 }

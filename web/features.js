@@ -6,6 +6,8 @@
 import { symbolSVG } from "./symbols.js";
 import { $, eur, sleep, ms, say, countUp, stage, hideStage, clicked, modal } from "./ui.js";
 import { sfx } from "./sound.js";
+import { celebrate } from "./celebrate.js";
+import { LINE_COLOURS } from "./reels.js";
 
 const art = (name, cls = "art") => `<svg class="${cls}" viewBox="0 0 100 100"><use href="#s-${name}"/></svg>`;
 
@@ -53,13 +55,32 @@ function exitBonus() {
   $("bonus-bar").hidden = true;
 }
 
-async function summary(title, lines, win, capped) {
-  await modal(`<h3>${title}</h3>${lines}<div class="big">${eur(win)}</div>
+// One celebration for the whole bonus, sized by its final total, then the summary.
+// A bought bonus is measured against its price: below it, no celebration and the loss is stated.
+async function summary(title, lines, win, capped, round, bigTitle) {
+  const bet = round.bet_cents, bought = round.kind === "bonus_buy", cost = bought ? round.cost_cents : bet;
+  await celebrate(win, bet, { title: bigTitle, costCents: cost });
+  const net = !bought ? "" : win >= cost
+    ? `<p class="small">Bought for ${eur(cost)}: net <b>+${eur(win - cost)}</b>.</p>`
+    : `<p class="small">Bought for ${eur(cost)}: <b>${eur(cost - win)} less</b> than the price.</p>`;
+  await modal(`<h3>${bought && win < cost ? "Bonus complete" : title}</h3>${lines}<div class="big${bought && win < cost ? " loss" : ""}">${eur(win)}</div>${net}
     ${capped ? `<p class="gold">Maximum win reached: the round pays 5,000× your bet.</p>` : ""}`,
     [{ id: "ok", label: "Collect", primary: true }], "summary");
 }
 
 // ------------------------------------------------------------------ Nine Lives
+// A free spin's wins, each with its combination and the multiplier:
+// "VIAL x3 · 2 ways · €0.40 ×2 = €0.80". The engine's amounts already include it.
+function freeSpinWins(spin) {
+  const m = spin.multiplier || 1;
+  const x = (c) => (m > 1 ? `${eur(c / m)} <b class="mult">×${m}</b> = ${eur(c)}` : eur(c));
+  const parts = spin.way_wins.map((w, i) => `<span class="w" style="--line:${LINE_COLOURS[i % LINE_COLOURS.length]}">`
+    + `${symbolSVG(w.symbol)}×${w.length} · ${w.ways} way${w.ways > 1 ? "s" : ""} · ${x(w.win_cents)}</span>`);
+  if (spin.scatter_win_cents) parts.push(`<span class="w">${symbolSVG("SCAT")}×${spin.scatters} · ${x(spin.scatter_win_cents)}</span>`);
+  if (parts.length > 1) parts.push(`<span class="gold">= ${eur(spin.win_cents)}</span>`);
+  return parts.join("");
+}
+
 export async function playNineLives(reels, round) {
   const f = round.feature;
   enterBonus("nl", `
@@ -67,7 +88,7 @@ export async function playNineLives(reels, round) {
     <div class="bb"><label>Free spin</label><output id="nl-n">0</output></div>
     <div class="bb"><label>Multiplier</label><output>×2</output></div>
     <div class="bb"><label>Bonus win</label><output id="nl-total">€0.00</output></div>`);
-  say("Nine Lives: every win pays double.");
+  say("NINE LIVES! Every win pays double.", { tone: "hype" });
   const lifeEls = [...document.querySelectorAll("#lives .life")];
   let lives = 9, total = 0;
   await sleep(600);
@@ -76,17 +97,19 @@ export async function playNineLives(reels, round) {
     await reels.spin(spin.grid, spin.stops, "free_spins", { fast: true });
     if (spin.reveal) await reels.reveal(spin.grid_revealed, { fast: true });
     reels.mark(reels.winningCells(spin));
+    reels.trace(spin);
     if (spin.scatters) reels.pulse("SCAT");
     const msgs = [];
     if (spin.win_cents) {
-      msgs.push(`<span class="gold">+${eur(spin.win_cents)}</span>`);
+      msgs.push(freeSpinWins(spin));
       countUp($("nl-total"), total + spin.win_cents, 500, total);
       total += spin.win_cents;
     }
     // lives: -1 for a spin that paid nothing, +1 per observer, at most 9
     if (lives_after < lives) msgs.push(`<span class="muted">no win: a life is lost</span>`);
     if (spin.scatters) msgs.push(`<span class="alive">${spin.scatters} observer${spin.scatters > 1 ? "s" : ""}: +${spin.scatters} life</span>`);
-    say(msgs.join(" · "));
+    // quiet spins update one line in place; wins and observers stack
+    if (msgs.length) say(msgs.join(" · "), spin.scatters ? { tone: "hype" } : spin.win_cents ? { tone: "win" } : { key: "fs" });
     lifeEls.forEach((el, k) => {
       const was = k < lives, now = k < lives_after;
       el.classList.toggle("lost", !now);
@@ -101,7 +124,7 @@ export async function playNineLives(reels, round) {
   }
   await sleep(400);
   await summary(f.capped ? "Maximum win!" : "The ninth life is gone",
-    `${art("DEAD_CAT")}<p>${f.spins.length} free spins at ×2.</p>`, f.win_cents, f.capped);
+    `${art("DEAD_CAT")}<p>${f.spins.length} free spins at ×2.</p>`, f.win_cents, f.capped, round);
   exitBonus();
 }
 
@@ -135,7 +158,7 @@ export async function playHoldWin(round) {
     countUp($("hw-total"), total + x * bet, 300, total);
     total += x * bet;
   };
-  say("The coins hold. Three respins; any new coin resets them.");
+  say("HOLD & WIN! The coins hold. Three respins; any new coin resets them.", { tone: "hype" });
   lamps(3);
   await sleep(400);
   await Promise.all(Object.entries(f.start_coins).map(([c, x], k) => place(+c, x, 180 * k)));
@@ -151,25 +174,20 @@ export async function playHoldWin(round) {
     if (fresh.length) {
       $("lamps").classList.remove("reset"); void $("lamps").offsetWidth; $("lamps").classList.add("reset");
       sfx.respinReset();
-      say(`${fresh.length} new coin${fresh.length > 1 ? "s" : ""}: respins back to 3`);
+      say(`${fresh.length} new coin${fresh.length > 1 ? "s" : ""}! Respins back to 3`, { tone: "hype", key: "coins" });
     } else {
-      say(step.respins_left ? `${step.respins_left} respin${step.respins_left > 1 ? "s" : ""} left` : "No more respins.");
+      say(step.respins_left ? `${step.respins_left} respin${step.respins_left > 1 ? "s" : ""} left` : "No more respins.", { key: "respins" });
     }
     await sleep(fresh.length ? 700 : 450);
   }
   cells.forEach((c) => c.classList.remove("land"));
-  if (f.grand) {
+  if (f.grand) {                       // celebrated once, with the bonus total (summary)
     board.classList.add("grand");
-    $("banner").innerHTML = `<div class="t">GRAND</div><div class="v">${eur(0)}</div>`;
-    $("banner").hidden = false;
     sfx.jackpot();
-    await countUp($("banner").querySelector(".v"), 5000 * bet, 2500);
-    await sleep(1200);
-    $("banner").hidden = true;
   }
   await sleep(500);
   await summary(f.grand ? "Every cell filled!" : "Hold & Win complete",
-    `<p>${filled} of 15 cells${f.grand ? " plus the Grand" : ""}.</p>`, f.win_cents, f.capped);
+    `<p>${filled} of 15 cells${f.grand ? " plus the Grand" : ""}.</p>`, f.win_cents, f.capped, round, f.grand ? "GRAND" : undefined);
   board.remove();
   exitBonus();
 }

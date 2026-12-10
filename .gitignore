@@ -5,9 +5,6 @@ __pycache__/
 reports/
 *.xlsx
 !docs/par/*.xlsx
-docs/tutorial/*.aux
-docs/tutorial/*.log
-docs/tutorial/*.out
-docs/tutorial/*.toc
-docs/tutorial/*.fls
-docs/tutorial/*.fdb_latexmk
+!web/docs/*.xlsx
+# the full design guide (sources and PDF) is private; only the public design notes are published
+docs/guide/

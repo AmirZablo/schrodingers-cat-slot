@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import math
 
+from app.badges import half_life_badges, round_badges
 from engine.game import RoundResult
 from engine.half_life import HalfLifeResult
 from simulator.overnight import new_stats
-from simulator.stats import SimStats
+from simulator.stats import AHEAD_K, HL_BIN, SimStats
 from simulator.verify import compare
 
 PATH_POINTS = 600        # the bankroll path keeps at most about this many points
@@ -91,6 +92,7 @@ class Tracker:
         self.walks: list = []                         # Nine Lives: lives after each free spin
         self.hl: list = []                            # Half-Life: [multiplier at the end, decayed]
         self.miles = {"best": None, "firsts": {}, "dry": 0, "longest_dry": 0}
+        self.badges: dict = {}                        # badge id -> round it was first earned
         self.everyone: SimStats | None = None         # all your nights, merged
         self.nights: list = []                        # one summary per night
         self.night_path = [[0, 0.0, 0.0]]             # [spins, staked bets, won bets], one point per batch
@@ -99,7 +101,14 @@ class Tracker:
     def _first(self, key: str) -> None:
         self.miles["firsts"].setdefault(key, self.rounds)
 
-    def record_round(self, r: RoundResult, credits: int, deposits: int) -> None:
+    def _earn(self, ids: list[str]) -> list[str]:
+        """Record badges; return the ones earned for the first time."""
+        new = [b for b in dict.fromkeys(ids) if b not in self.badges]
+        for b in new:
+            self.badges[b] = self.rounds
+        return new
+
+    def record_round(self, r: RoundResult, credits: int, deposits: int) -> list[str]:
         self.rounds += 1
         (self.buys if r.kind == "bonus_buy" else self.spins).record(r)
         st = self.spins
@@ -128,20 +137,22 @@ class Tracker:
         for d in r.jackpots:
             self._first(d.tier)
         self._point(credits, deposits)
+        return self._earn(round_badges(r, self.game.cfg.box))
 
-    def record_half_life(self, res: HalfLifeResult, credits: int, deposits: int, debug: bool = False) -> None:
+    def record_half_life(self, res: HalfLifeResult, credits: int, deposits: int, debug: bool = False) -> list[str]:
         cfg = self.game.cfg
         avg_bet = res.base_cents / cfg.hl_base_x
-        if debug:                                     # a debug-filled meter: money yes, statistics no
+        if debug:                                     # a developer-filled meter: not paid, not counted, no badges
             self.debug_fills += 1
-        else:
-            self.spins.record_half_life(res, avg_bet)
+            return []
+        self.spins.record_half_life(res, avg_bet)
         self.won_cents += res.win_cents
         t = res.decayed_at if res.decayed_at is not None else res.collected_at
         self.hl.append([2 ** (t / cfg.hl_half_life_s), res.decayed_at is not None])
         del self.hl[:-KEEP_HL]
         self._first("Half-Life")
         self._point(credits, deposits)
+        return self._earn(half_life_badges(res, cfg.hl_half_life_s, cfg.hl_cap_multiplier))
 
     def _point(self, credits: int, deposits: int) -> None:
         pt = [self.rounds, self.staked_cents, self.won_cents, credits, deposits]
@@ -180,9 +191,22 @@ class Tracker:
             var += j["variance_per_spin_bets2_by_bet"].get(key, 0.0)
         return math.sqrt(var)
 
+    @staticmethod
+    def _batch_size(st: SimStats) -> int:
+        sizes = [b["spins"] for b in st.batches if b["spins"]]
+        return max(set(sizes), key=sizes.count) if sizes else 0
+
     def _features(self, st: SimStats) -> dict:
         return {"spins": st.spins, "triggers": st.triggers, "alive": st.alive, "dead": st.hw_count,
                 "nl_spins": st.nl_spins, "grands": st.grands, "hw_final": st.hw_final, "hw_win": st.hw_win, "hl_fills": st.hl_fills,
+                "nl_len": st.nl_len, "nl_occ": st.nl_occ, "gap_hist": st.gap_hist,
+                # lab panels (sections 2-4); empty for nights saved before they existed
+                "bucket_won": st.bucket_won, "won_reels": st.won["reels"],
+                "ahead": {"k": list(AHEAD_K), "n": st.ahead_n, "up": st.ahead_up, "thr": st.ahead_thr, "hist": st.ahead_hist},
+                "dry_hist": st.dry_hist, "lag_n": st.lag_n, "lag_11": st.lag_11,
+                "stops": st.stops, "hl_T": st.hl_T, "hl_bin": HL_BIN, "jp": st.jp,
+                "reveals": st.reveals, "reveal_w": self.game.cfg.raw["box_reveal"]["weights"],
+                "p_alive": float(self.game.cfg.p_alive),
                 "jackpot_drops": dict(st.jackpot_drops), "buckets": st.buckets,
                 "rtp": {c: (st.won[c] / st.staked if st.staked else None) for c in st.won}}
 
@@ -204,7 +228,7 @@ class Tracker:
             "features": self._features(sp),
             "rows": _rows(sp, self.report, self.p_alive, self._sigma_per_spin(sp.bet_cents) if sp.bet_cents else None),
             "walks": self.walks, "hl": self.hl, "km": kaplan_meier(self.hl),
-            "milestones": self.miles, "debug_fills": self.debug_fills,
+            "milestones": self.miles, "debug_fills": self.debug_fills, "badges": self.badges,
         }
         out = {"you": you, "sigma": self._sigma_per_spin(bet_cents), "bet_cents": bet_cents, "everyone": None}
         ev = self.everyone
@@ -213,7 +237,16 @@ class Tracker:
                 "spins": ev.spins, "rtp": ev.rtp("total"), "rtp_paid": ev.rtp("total", accrued=False),
                 "path": self.night_path, "features": self._features(ev),
                 "rows": _rows(ev, self.report, self.p_alive, None), "nights": self.nights,
-                "sigma": self._sigma_per_spin(ev.bet_cents) if ev.bet_cents else None,
+                # sigma in bets hardly depends on the bet (only through the jackpots' share);
+                # nights at mixed bets use the current bet's
+                "sigma": self._sigma_per_spin(ev.bet_cents or bet_cents),
+                "sigma_bet_cents": ev.bet_cents or bet_cents, "mixed_bets": not ev.bet_cents,
+                # each batch's RTP (value earned, paid or accrued): the central limit theorem panel
+                # (only batches of the commonest size, so they share one exact law)
+                "batch_rtp": [sum(b[c] for c in ("reels", "half_life", "jackpots")) / b["spins"]
+                              for b in ev.batches if b["spins"] == self._batch_size(ev)][-3000:],
+                "batch_spins": self._batch_size(ev),
+                "rtp_components": {c: ev.rtp(c) for c in ("base", "nine_lives", "hold_win", "half_life", "jackpots")},
             }
         return out
 
@@ -222,7 +255,7 @@ class Tracker:
         return {"spins": self.spins.to_dict(), "buys": self.buys.to_dict(), "rounds": self.rounds,
                 "staked_cents": self.staked_cents, "won_cents": self.won_cents, "path": self.path,
                 "stride": self.stride, "last": self.last, "debug_fills": self.debug_fills, "walks": self.walks, "hl": self.hl, "miles": self.miles,
-                "everyone": self.everyone.to_dict() if self.everyone else None,
+                "badges": self.badges, "everyone": self.everyone.to_dict() if self.everyone else None,
                 "nights": self.nights, "night_path": self.night_path}
 
     @classmethod
@@ -232,6 +265,7 @@ class Tracker:
         t.buys = SimStats.from_dict(d["buys"])
         t.everyone = SimStats.from_dict(d["everyone"]) if d["everyone"] else None
         t.debug_fills = d.get("debug_fills", 0)
+        t.badges = d.get("badges", {})                # saves from before badges have none
         for k in ("rounds", "staked_cents", "won_cents", "path", "stride", "last", "walks", "hl", "miles",
                   "nights", "night_path"):
             setattr(t, k, d[k])

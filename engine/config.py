@@ -4,11 +4,19 @@
 relies on, and returns a GameConfig with ready-to-use arrays (symbol ids instead
 of names, cents instead of euros, exact Fractions instead of decimals).
 
+RTP versions: the file describes the default version (96%). Its "rtp_variants"
+block holds other versions; each replaces only the base-game reel strips and the
+Bonus Buy target. `load_config(rtp="94")` returns that version, after checking
+that its strips have the same lengths and the same SCAT, CLICK, BOX and WILD
+counts, so the bonus trigger, the meter, Half-Life and the jackpots are those
+of the default version exactly.
+
 Validation failures raise ConfigError with a message saying what is wrong:
 a broken config must never silently produce a different game.
 """
 from __future__ import annotations
 
+import copy
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -20,6 +28,13 @@ import numpy as np
 from .money import MICRO_PER_CENT, cents_to_micro, eur_to_cents
 
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config" / "schrodinger.json"
+DEFAULT_RTP = "96"
+
+
+def report_file(kind: str, rtp: str | None = None) -> str:
+    """File name of a report for an RTP version: calculator.json for the default
+    version, calculator_94.json for the 94% one, and so on."""
+    return f"{kind}.json" if rtp in (None, DEFAULT_RTP) else f"{kind}_{rtp}.json"
 
 
 class ConfigError(ValueError):
@@ -91,13 +106,62 @@ def _frac(x) -> Fraction:
     return Fraction(str(x))
 
 
-def load_config(path: str | Path = DEFAULT_PATH) -> GameConfig:
-    """Load and validate a config file."""
-    return config_from_dict(json.loads(Path(path).read_text()))
+def load_config(path: str | Path = DEFAULT_PATH, rtp: str | None = None) -> GameConfig:
+    """Load and validate a config file; `rtp` picks an RTP version ("96", "94", ...)."""
+    return config_from_dict(json.loads(Path(path).read_text()), rtp)
 
 
-def config_from_dict(raw: dict) -> GameConfig:
+def rtp_versions(raw: dict) -> list[str]:
+    """The RTP versions a config offers, the default first."""
+    v = raw.get("rtp_variants")
+    if not v:
+        return [str(raw.get("rtp_version", "96"))]
+    return [v["default"]] + [k for k in v if not k.startswith("_") and k != "default" and k != v["default"]]
+
+
+# symbols whose counts an RTP version may not change: they drive the bonus
+# trigger, the meter (and so Half-Life), the box reveal and the wilds
+FIXED_SYMBOL_TYPES = ("scatter", "meter", "mystery", "wild")
+
+
+def with_rtp_version(raw: dict, rtp: str | None) -> dict:
+    """A copy of `raw` describing RTP version `rtp` (None: the default)."""
+    v = raw.get("rtp_variants")
+    out = copy.deepcopy(raw)
+    if not v:
+        if rtp not in (None, str(raw.get("rtp_version", "96"))):
+            raise ConfigError(f"this config has no RTP version {rtp}")
+        return out
+    rtp = str(rtp or v["default"])
+    out["rtp_version"] = rtp
+    if rtp == v["default"]:
+        return out
+    if rtp not in v or rtp.startswith("_") or rtp == "default":
+        raise ConfigError(f"unknown RTP version {rtp}: choose one of {rtp_versions(raw)}")
+    spec = v[rtp]
+    base0, base1 = raw["reel_strips"]["base"], spec["reel_strips_base"]
+    fixed = [s for s, d in raw["symbols"].items() if d["type"] in FIXED_SYMBOL_TYPES]
+    for r, (a, b) in enumerate(zip(base0, base1)):
+        if len(a) != len(b):
+            raise ConfigError(f"RTP version {rtp}: base reel {r + 1} has length {len(b)}, not {len(a)}")
+        ca, cb = Counter(a), Counter(b)
+        for s in fixed:
+            if ca[s] != cb[s]:
+                raise ConfigError(f"RTP version {rtp}: base reel {r + 1} has {cb[s]} {s}, not {ca[s]} "
+                                  "(an RTP version may only change paying symbols)")
+    if len(base1) != len(base0):
+        raise ConfigError(f"RTP version {rtp}: expected {len(base0)} base reels")
+    out["strip_design"]["base"] = spec["strip_design_base"]
+    out["reel_strips"]["base"] = base1
+    buy = out["bonus"]["bonus_buy"]
+    buy["target_rtp"] = spec["bonus_buy_target_rtp"]
+    buy["price_x_bet"] = spec["bonus_buy_price_x_bet"]
+    return out
+
+
+def config_from_dict(raw: dict, rtp: str | None = None) -> GameConfig:
     """Validate a config held in memory (used by load_config and by the tuner)."""
+    raw = with_rtp_version(raw, rtp)
     errors: list[str] = []
 
     def check(cond: bool, msg: str) -> None:

@@ -73,7 +73,23 @@ export const sfx = {
     if (tease) tone(660, { dur: 0.25, type: "sine", gain: 0.12, glide: 990 });
   },
   tease() { if (ready()) tone(440, { dur: 0.9, type: "sine", gain: 0.1, glide: 880, attack: 0.2 }); },
-  scatter() { if (ready()) [0, 0.09, 0.18].forEach((at, i) => tone(1318.5 + i * 220, { at, dur: 0.5, gain: 0.18 })); },
+  scatter(n = 1) {            // the n-th observer of the spin rings higher than the one before
+    if (!ready()) return;
+    const f = 1046.5 * 2 ** ((n - 1) * 4 / 12);
+    [0, 0.09, 0.18].forEach((at, i) => tone(f * 2 ** (i * 7 / 12), { at, dur: 0.5, gain: 0.16 + 0.04 * n }));
+  },
+  lineWin(i) {                // one note per traced win line, rising: C E G C' ...
+    if (ready()) tone(NOTES[Math.min(i * 2, NOTES.length - 1)], { dur: 0.32, type: "triangle", gain: 0.22 });
+  },
+  tick(progress) {            // the win counter rolling: a soft tick whose pitch climbs with the count
+    if (ready()) tone(900 + 900 * progress, { dur: 0.03, type: "square", gain: 0.035 });
+  },
+  zap() { if (ready()) tone(1800, { dur: 0.12, glide: 2600, type: "sine", gain: 0.08 }); },
+  badge() {
+    if (!ready()) return;
+    [0, 7, 12, 16, 19, 24].forEach((st, i) => tone(784 * 2 ** (st / 12), { at: i * 0.07, dur: 0.45, type: "triangle", gain: 0.18 }));
+    noise({ at: 0.4, dur: 0.6, gain: 0.05, freq: 8000, q: 0.5 });
+  },
   click() { if (ready()) for (let i = 0; i < 3; i++) noise({ at: i * 0.05 + Math.random() * 0.03, dur: 0.012, gain: 0.5, freq: 4500, q: 2 }); },
   win(x) {
     if (!ready() || x <= 0) return;

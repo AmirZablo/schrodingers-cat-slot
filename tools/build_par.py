@@ -1,7 +1,13 @@
 """Build the Excel PAR sheet: docs/par/SchrodingersCat_PAR.xlsx.
 
-    python3 tools/build_par.py            # needs reports/calculator.json (python -m calculator)
-                                          # and reports/simulation.json (python -m simulator)
+    python3 tools/build_par.py            # needs reports/calculator*.json (python -m calculator --rtp all)
+                                          # and reports/simulation*.json (python -m simulator --rtp ...)
+
+The game ships in three RTP versions (96%, 94%, 92%) that differ only in the paying symbols of
+the base strips (config: rtp_variants). The workbook holds all three: the operator picks one on
+the Inputs sheet (RTP version), the Reels sheet takes that version's base strips from the
+Base strips sheet, every static value switches with CHOOSE(VerIdx, ...), and the Versions
+sheet compares them side by side.
 
 Every mean (RTP by component, trigger rate, feature EVs, jackpot and meter rates)
 is a LIVE Excel formula of the inputs and reel strips, so editing a pay or a
@@ -28,12 +34,14 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as col
 from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.formula import ArrayFormula
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from calculator.reels import _reveals, reel_states  # noqa: E402
 from engine import load_config  # noqa: E402
+from engine.config import report_file, rtp_versions  # noqa: E402
 
 OUT = ROOT / "docs" / "par" / "SchrodingersCat_PAR.xlsx"
 CHECKED = date(2026, 12, 8)
@@ -115,6 +123,28 @@ def static(ws, ref, value, fmt=None, note="Static value from the Python calculat
     return c
 
 
+def lit(v) -> str:
+    """A value as an Excel formula literal."""
+    if isinstance(v, str):
+        return '"' + v.replace('"', '""') + '"'
+    return repr(float(v)).upper()
+
+
+def chs(vals) -> str:
+    """Formula expression picking the selected version's value (a plain literal if all agree)."""
+    if all(v == vals[0] for v in vals):
+        return lit(vals[0])
+    return "CHOOSE(VerIdx," + ",".join(lit(v) for v in vals) + ")"
+
+
+def vstatic(ws, ref, vals, fmt=None, note="Static value from the Python calculator (python -m calculator), "
+                                          "per RTP version."):
+    """A static value that depends on the RTP version: CHOOSE(VerIdx, v96, v94, v92)."""
+    if all(v == vals[0] for v in vals):
+        return static(ws, ref, vals[0], fmt, note)
+    return static(ws, ref, "=" + chs(vals), fmt, note)
+
+
 def header(ws, row, start_col, labels, height=None):
     for j, lab in enumerate(labels):
         c = put(ws, f"{col(start_col + j)}{row}", lab, F_HDR, fill=FILL_HDR, align=Alignment(
@@ -160,8 +190,15 @@ def no_win_by_k123(cfg, mode: str) -> list[float]:
 
 
 # ------------------------------------------------------------------ build
-def build(cfg, rep: dict, sim: dict | None) -> Book:
+def build(cfgs: dict, reps: dict, sims: dict) -> Book:
+    """cfgs, reps, sims: per RTP version (default first), as returned by load_versions()."""
     B = Book()
+    vers = list(cfgs)
+    cfg, rep = cfgs[vers[0]], reps[vers[0]]
+    R = [reps[v] for v in vers]
+    S = [sims.get(v) for v in vers]
+    vlab = [f"RTP {v}%" for v in vers]
+    nv = len(vers)
     raw = cfg.raw
     names = [cfg.symbols[s] for s in cfg.pay_symbols]
     all_syms = list(cfg.symbols)
@@ -179,6 +216,17 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
     put(ws, "B3", "Formula", F_BASE)
     put(ws, "C3", "Static (Python)", F_STATIC, fill=FILL_STATIC)
     put(ws, "D3", "Link", F_LINK)
+    put(ws, "F3", "RTP version (operator setting)", F_BOLD, border=False)
+    inp(ws, "G3", vlab[0])
+    ws["G3"].alignment = CENTER
+    dv = DataValidation(type="list", formula1="VerLabels", allow_blank=False, showDropDown=False)
+    dv.error, dv.errorTitle = "Choose one of the RTP versions listed on the Versions sheet.", "RTP version"
+    ws.add_data_validation(dv)
+    dv.add("G3")
+    put(ws, "H3", "=MATCH(G3,VerLabels,0)", F_BOLD, "0", border=False)
+    ws["H3"].number_format = '"version "0'
+    B.name("Version", ws, "G3")
+    B.name("VerIdx", ws, "H3")
 
     section(ws, "A5", "Paytable (pays per way, multiples of the total bet)")
     header(ws, 6, 1, ["Symbol", "Tier", "3 of a kind", "4 of a kind", "5 of a kind", "Box reveal weight",
@@ -225,7 +273,9 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
         ("Grand", "Hold & Win: Grand (x bet, all cells filled)", hw["grand_x_bet"], "#,##0", True, ""),
         ("MaxWin", "Max win per round (x bet)", raw["max_win_x_bet"], "#,##0", True,
          "affects only the static cap correction"),
-        ("BuyTarget", "Bonus Buy target RTP", b["bonus_buy"]["target_rtp"], PCT2, True, ""),
+        ("BuyTarget", "Bonus Buy target RTP", "=CHOOSE(VerIdx," + ",".join(
+            f"Versions!{col(2 + j)}$6" for j in range(nv)) + ")", PCT2, "link", "the selected version's target "
+         "(edit on Versions)"),
         ("Meter_N", "Geiger meter: clicks to fill", raw["meter"]["clicks_to_fill"], "0", True, ""),
         ("HL_base", "Half-Life: base prize (x average stored bet)", hl["base_prize_x_avg_bet"], "0", True, ""),
         ("HL_tau", "Half-Life: half-life (seconds)", hl["half_life_seconds"], "0.0", True, "display only"),
@@ -234,7 +284,9 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
     for j, (nm, lab, v, fmt, editable, nt) in enumerate(params):
         r = rp + 2 + j
         put(ws, f"A{r}", lab)
-        if editable:
+        if editable == "link":
+            put(ws, f"B{r}", v, F_LINK, fmt)
+        elif editable:
             inp(ws, f"B{r}", v, fmt)
         else:
             put(ws, f"B{r}", v, F_STATIC, fmt, FILL_STATIC)
@@ -275,20 +327,49 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
     bets_ref = (rb + 1, len(raw["bets_eur"]))
     inputs_ws = ws
 
+    # ============================================================ Versions (filled at the end)
+    vers_ws = B.sheet("Versions", {"A": 46, **{col(2 + j): 14 for j in range(nv)}, col(2 + nv): 16,
+                                   col(3 + nv): 4}, GOLD)
+
+    # ============================================================ Base strips, one block per version
+    bs_ws = ws = B.sheet("Base strips", {c: 9 for c in (col(k) for k in range(1, 6 * nv))}, GOLD)
+    title(ws, "Base-game reel strips of every RTP version", "Editable. The Reels sheet shows the version chosen on "
+          "Inputs (RTP version). Versions differ only in paying symbols: keep SCAT, CLICK, BOX and WILD where "
+          "they are.")
+    bs_cols = []
+    for j, v in enumerate(vers):
+        cols = [col(1 + 6 * j + i) for i in range(5)]
+        bs_cols.append(cols)
+        put(ws, f"{cols[0]}3", vlab[j], F_BOLD, border=False)
+        header(ws, 4, 1 + 6 * j, [f"Reel {i + 1}" for i in range(5)])
+        if j:
+            ws.column_dimensions[col(6 * j)].width = 3
+        for i, strip in enumerate(cfgs[v].strips["base"]):
+            for p, sid in enumerate(strip):
+                inp(ws, f"{cols[i]}{5 + p}", cfgs[v].symbols[int(sid)])
+    for v in vers[1:]:
+        if [len(s) for s in cfgs[v].strips["base"]] != [len(s) for s in cfg.strips["base"]]:
+            raise SystemExit(f"version {v}: base reel lengths differ from the default version")
+    ws.freeze_panes = "A5"
+
     # ============================================================ Reels
     ws = B.sheet("Reels", {c: 10 for c in "ABCDEFGHIJKLMNOPQRSTUVWX"}, GOLD)
-    title(ws, "Reel strips", "Editable: change a symbol and every live result recalculates. "
-                            "Lengths are fixed (regenerate to change).")
+    title(ws, "Reel strips", "Free spins: editable. Base game (green): the selected RTP version's strips, from the "
+                            "Base strips sheet. Lengths are fixed (regenerate to change).")
     ws.column_dimensions["F"].width = 3
     ws.column_dimensions["L"].width = 3
-    put(ws, "A3", "BASE GAME", F_BOLD, border=False)
+    put(ws, "A3", '="BASE GAME ("&Version&")"', F_BOLD, border=False)
     put(ws, "G3", "FREE SPINS (Nine Lives)", F_BOLD, border=False)
     strip_cols = {"base": "ABCDE", "free_spins": "GHIJK"}
     for mode, cols in strip_cols.items():
         header(ws, 4, ord(cols[0]) - 64, [f"Reel {i + 1}" for i in range(5)])
         for i, strip in enumerate(cfg.strips[mode]):
             for p, sid in enumerate(strip):
-                inp(ws, f"{cols[i]}{5 + p}", cfg.symbols[int(sid)])
+                if mode == "base":
+                    refs = ",".join(f"'Base strips'!{bs_cols[j][i]}{5 + p}" for j in range(nv))
+                    put(ws, f"{cols[i]}{5 + p}", f"=CHOOSE(VerIdx,{refs})", F_LINK)
+                else:
+                    inp(ws, f"{cols[i]}{5 + p}", cfg.symbols[int(sid)])
     srow0, srow1 = 5, 4 + Lmax
     # symbol counts
     put(ws, "M3", "SYMBOL COUNTS", F_BOLD, border=False)
@@ -314,11 +395,18 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
     # snapshot for the stale check
     snap = B.sheet("_strips_snapshot")
     snap.sheet_state = "hidden"
-    for mode, cols in strip_cols.items():
-        for i, strip in enumerate(cfg.strips[mode]):
+    for j, v in enumerate(vers):
+        for i, strip in enumerate(cfgs[v].strips["base"]):
             for p, sid in enumerate(strip):
-                snap[f"{cols[i]}{5 + p}"] = cfg.symbols[int(sid)]
-    stale = (f"SUMPRODUCT(--(Reels!$A${srow0}:$K${srow1}<>_strips_snapshot!$A${srow0}:$K${srow1}))")
+                snap[f"{bs_cols[j][i]}{5 + p}"] = cfgs[v].symbols[int(sid)]
+    bs_last = bs_cols[-1][-1]
+    fs_snap = [col(6 * nv + 1 + i) for i in range(5)]
+    for i, strip in enumerate(cfg.strips["free_spins"]):
+        for p, sid in enumerate(strip):
+            snap[f"{fs_snap[i]}{5 + p}"] = cfg.symbols[int(sid)]
+    stale = (f"(SUMPRODUCT(--('Base strips'!$A${srow0}:${bs_last}${srow1}<>_strips_snapshot!$A${srow0}:"
+             f"${bs_last}${srow1}))+SUMPRODUCT(--(Reels!$G${srow0}:$K${srow1}<>_strips_snapshot!${fs_snap[0]}"
+             f"${srow0}:${fs_snap[-1]}${srow1})))")
 
     # ============================================================ Windows
     ws = B.sheet("Windows", {"A": 7}, "888888")
@@ -358,7 +446,8 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
 
     # ============================================================ Base game / Free spins
     spin_ev, trig, hit_name = {}, {}, {}
-    static_nowin = {m: no_win_by_k123(cfg, m) for m, _, _ in modes}
+    fs_nowin = no_win_by_k123(cfg, "free_spins")   # free-spin strips are shared by all versions
+    static_nowin = {"base": [no_win_by_k123(cfgs[v], "base") for v in vers], "free_spins": [fs_nowin] * nv}
     for mode, label, mult in modes:
         ws = B.sheet(label, {"A": 30, **{col(c): 12 for c in range(2, 14)}}, NAVY)
         pre = "B" if mode == "base" else "F"
@@ -474,9 +563,9 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
         header(ws, r + 2, 1, ["Scatters on reels 1-3 (j)", "P(no ways win, j)"])
         for j in range(4):
             put(ws, f"A{r + 3 + j}", j, align=CENTER)
-            static(ws, f"B{r + 3 + j}", static_nowin[mode][j], PROB,
-                   "Static: exact enumeration of reels 1-3 (tools/build_par.py, no_win_by_k123). "
-                   "Depends only on the strips, not on the pays.")
+            vstatic(ws, f"B{r + 3 + j}", [nw[j] for nw in static_nowin[mode]], PROB,
+                    "Static: exact enumeration of reels 1-3 (tools/build_par.py, no_win_by_k123), per RTP "
+                    "version. Depends only on the strips, not on the pays.")
         a0 = r + 3
         put(ws, f"D{r + 2}", "Strips edited since generation?", F_BOLD)
         put(ws, f"D{r + 3}", f'=IF({stale}=0,"no: static values valid","YES: rerun tools/build_par.py")')
@@ -698,30 +787,35 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
           "Static: needs the full distribution (FFT and exact enumeration in Python). Excludes jackpots "
           "and Half-Life, which are paid on top.")
     st = rep["stats"]
+    stv = lambda k: [r_["stats"][k] for r_ in R]  # noqa: E731
     vol = [
-        ("Standard deviation (x bet)", st["sd_round_bets"], NUM2),
-        ("Volatility index (90%, 1.645 sd)", st["volatility_index_90"], NUM2),
-        ("SD excluding wins of 1000x+ (felt volatility)", st["sd_excluding_1000x_plus"], NUM2),
-        ("P(win of 1000x or more)", st["p_1000x_plus"], "0.000E+00"),
-        ("Max win odds", st["max_win_1_in"], ONEIN),
-        ("P(win below stake), not celebrated in GB", st["p_win_below_stake"], PCT2),
+        ("Standard deviation (x bet)", "sd_round_bets", NUM2),
+        ("Volatility index (90%, 1.645 sd)", "volatility_index_90", NUM2),
+        ("SD excluding wins of 1000x+ (felt volatility)", "sd_excluding_1000x_plus", NUM2),
+        ("P(win of 1000x or more)", "p_1000x_plus", "0.000E+00"),
+        ("Max win odds", "max_win_1_in", ONEIN),
+        ("P(win below stake), not celebrated in GB", "p_win_below_stake", PCT2),
     ]
-    for j, (lab, v, fmt) in enumerate(vol):
+    for j, (lab, k, fmt) in enumerate(vol):
         put(ws, f"A{4 + j}", lab, F_BOLD)
-        static(ws, f"B{4 + j}", v, fmt)
+        vstatic(ws, f"B{4 + j}", stv(k), fmt)
     r = 5 + len(vol)
     section(ws, f"A{r}", "Win buckets")
     header(ws, r + 1, 1, ["Win (x bet)", "Probability", "1 in"])
+    if any([b_["range"] for b_ in r_["buckets"]] != [b_["range"] for b_ in rep["buckets"]] for r_ in R):
+        raise SystemExit("win buckets differ between RTP versions")
     for j, bkt in enumerate(rep["buckets"]):
         rr = r + 2 + j
         put(ws, f"A{rr}", bkt["range"])
-        static(ws, f"B{rr}", bkt["p"], "0.000000000")
+        vstatic(ws, f"B{rr}", [r_["buckets"][j]["p"] for r_ in R], "0.000000000")
         put(ws, f"C{rr}", f'=IF(B{rr}>0,1/B{rr},"")', fmt="#,##0.0")
     header(ws, 3, 5, ["Win x (bet)", "P(round win >= x)"])
-    cc = sorted((float(k), v) for k, v in rep["ccdf"].items())
-    for j, (x, p) in enumerate(cc):
+    cc = sorted((float(k), k) for k in rep["ccdf"])
+    if any(set(r_["ccdf"]) != set(rep["ccdf"]) for r_ in R):
+        raise SystemExit("ccdf grids differ between RTP versions")
+    for j, (x, k) in enumerate(cc):
         static(ws, f"E{4 + j}", x, "#,##0.0")
-        static(ws, f"F{4 + j}", p, "0.000E+00")
+        vstatic(ws, f"F{4 + j}", [r_["ccdf"][k] for r_ in R], "0.000E+00")
     ch = ScatterChart()
     ch.title = "Odds of winning at least x times the bet"
     ch.style = 13
@@ -752,78 +846,93 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
     title(ws, "Independent check: Monte Carlo simulation of the game engine",
           "The simulator plays the real engine (python -m simulator) and compares with the exact values: "
           "z = (simulated - exact) / standard error.")
-    if sim:
-        m, v = sim["meta"], sim["verdict"]
-        meta = [("Spins", m["spins"], "#,##0"), ("Bet (€)", float(m["bet_eur"]), EUR), ("Seed", m["seed"], "0"),
-                ("Parallel tasks", m["tasks"], "0"), ("Statistics compared", v["tests"], "0"),
-                ("Max |z|", v["max_abs_z"], "0.00"), ("Chi-square", v["chi2"], "0.0"),
-                ("Chi-square p-value", v["chi2_p_value"], "0.000"),
-                ("Verdict (all |z| < 4 and chi-square p > 0.001)", "PASS" if v["pass"] else "FAIL", None)]
-        for j, (lab, val, fmt) in enumerate(meta):
+    sim = S[0]
+    sim_note = "Static: reports/simulation*.json, per RTP version"
+    if all(S):
+        if any([x["name"] for x in s_["comparison"]] != [x["name"] for x in sim["comparison"]] for s_ in S):
+            raise SystemExit("simulation reports compare different statistics in different versions")
+        sm = lambda f: [f(s_["meta"], s_["verdict"]) for s_ in S]  # noqa: E731
+        meta = [("Spins", sm(lambda m, v: m["spins"]), "#,##0"),
+                ("Bet (€)", sm(lambda m, v: float(m["bet_eur"])), EUR), ("Seed", sm(lambda m, v: m["seed"]), "0"),
+                ("Parallel tasks", sm(lambda m, v: m["tasks"]), "0"),
+                ("Statistics compared", sm(lambda m, v: v["tests"]), "0"),
+                ("Max |z|", sm(lambda m, v: v["max_abs_z"]), "0.00"), ("Chi-square", sm(lambda m, v: v["chi2"]), "0.0"),
+                ("Chi-square p-value", sm(lambda m, v: v["chi2_p_value"]), "0.000"),
+                ("Verdict (all |z| < 4 and chi-square p > 0.001)",
+                 sm(lambda m, v: "PASS" if v["pass"] else "FAIL"), None)]
+        for j, (lab, vals, fmt) in enumerate(meta):
             put(ws, f"A{4 + j}", lab, F_BOLD)
-            static(ws, f"B{4 + j}", val, fmt, "Static: reports/simulation.json")
+            vstatic(ws, f"B{4 + j}", vals, fmt, sim_note)
         r = 5 + len(meta)
         header(ws, r, 1, ["Statistic", "Exact", "Simulated", "Std error", "z", "Error estimate"])
         for j, row in enumerate(sim["comparison"]):
             rr = r + 1 + j
             put(ws, f"A{rr}", row["name"])
-            static(ws, f"B{rr}", row["exact"], "0.000000000", "Static: reports/simulation.json")
-            static(ws, f"C{rr}", row["simulated"], "0.000000000", "Static: reports/simulation.json")
-            static(ws, f"D{rr}", row["se"], "0.0E+00", "Static: reports/simulation.json")
+            for c, k, fmt in (("B", "exact", "0.000000000"), ("C", "simulated", "0.000000000"), ("D", "se", "0.0E+00")):
+                vstatic(ws, f"{c}{rr}", [s_["comparison"][j][k] for s_ in S], fmt, sim_note)
             put(ws, f"E{rr}", f"=(C{rr}-B{rr})/D{rr}", fmt="+0.00;-0.00")
             put(ws, f"F{rr}", row["method"])
         ws.freeze_panes = f"A{r + 1}"
     else:
-        note(ws, "A4", "No simulation report found: run python3 -m simulator --spins 1e8, then regenerate.")
+        note(ws, "A4", "Simulation reports missing for some RTP versions: run python3 -m simulator --spins 1e8 "
+                       "--rtp <version> for each, then regenerate.")
 
     # ============================================================ Market
     build_market(B, cfg)
     # ============================================================ Methods
     build_methods(B)
 
+    build_versions(vers_ws, vers, vlab, cfgs, R, bs_cols, srow0, srow1, all_syms, names)
+    B.name("VerLabels", vers_ws, f"B5:{col(1 + nv)}5")
+
     # ============================================================ Summary
     ws = summ
     title(ws, f"Schrödinger's Cat: PAR sheet (v{raw['version']})",
           f"5x3, 243 ways, medium-high volatility. Generated {date.today().isoformat()} by tools/build_par.py. "
           "Live formulas recompute from the Inputs and Reels sheets.")
+    put(ws, "A3", '="Showing the "&Version&" version (choose on Inputs; compare all on Versions)"', F_BOLD,
+        border=False)
     section(ws, "A4", "Return to player by component (per € staked, at any bet)")
     header(ws, 5, 1, ["Component", "Exact (live)", "Python calculator", "Agreement", "Simulated", "z",
                       "How it is computed"])
-    simrow = {r["name"]: r for r in (sim or {}).get("comparison", [])}
-    rtp = rep["rtp"]
+    simrows = [{r_["name"]: r_ for r_ in s_["comparison"]} for s_ in S] if all(S) else None
+    rtpv = lambda k: [r_["rtp"][k] for r_ in R]  # noqa: E731
     comp = [
-        ("Base game: ways", "=B_ways", rtp["base game ways"], None, "Base game sheet, section 3"),
-        ("Base game: scatter pays", "=B_scat", rtp["base game scatter pays"], None, "Base game sheet, section 4"),
-        ("Nine Lives (cat alive)", "=B_trig*P_alive*NL_ev", rtp["Nine Lives"], None,
+        ("Base game: ways", "=B_ways", "base game ways", None, "Base game sheet, section 3"),
+        ("Base game: scatter pays", "=B_scat", "base game scatter pays", None, "Base game sheet, section 4"),
+        ("Nine Lives (cat alive)", "=B_trig*P_alive*NL_ev", "Nine Lives", None,
          "P(trigger) x P(alive) x E[Nine Lives win]"),
-        ("Hold & Win (cat dead)", "=B_trig*(1-P_alive)*HW_ev", rtp["Hold & Win"], None,
+        ("Hold & Win (cat dead)", "=B_trig*(1-P_alive)*HW_ev", "Hold & Win", None,
          "P(trigger) x P(dead) x E[Hold & Win win]"),
-        ("Max-win cap (5000x)", None, rtp["max-win cap effect"], None,
+        ("Max-win cap (5000x)", None, "max-win cap effect", None,
          "Static: E[min(round, cap)] - E[round] from the full distribution"),
-        ("Half-Life (Geiger meter)", "=HL_rtp", rtp["Half-Life"], "RTP: Half-Life", "Half-Life sheet"),
-        ("Progressive jackpots", "=JP_rtp", rtp["jackpots"], "RTP: jackpots", "Jackpots sheet"),
+        ("Half-Life (Geiger meter)", "=HL_rtp", "Half-Life", "RTP: Half-Life", "Half-Life sheet"),
+        ("Progressive jackpots", "=JP_rtp", "jackpots", "RTP: jackpots", "Jackpots sheet"),
     ]
-    for j, (lab, f, py, simname, how) in enumerate(comp):
+
+    def sim_cells(rr, simname):
+        if simrows and all(simname in sr for sr in simrows):
+            vstatic(ws, f"E{rr}", [sr[simname]["simulated"] for sr in simrows], PCT, sim_note)
+            put(ws, f"F{rr}", f"=(E{rr}-C{rr})/" + chs([sr[simname]["se"] for sr in simrows]), fmt="+0.00;-0.00")
+
+    for j, (lab, f, key, simname, how) in enumerate(comp):
         rr = 6 + j
         put(ws, f"A{rr}", lab, F_BOLD)
         if f:
             put(ws, f"B{rr}", f, fmt=PCT)
         else:
-            static(ws, f"B{rr}", py, PCT)
-        static(ws, f"C{rr}", py, PCT)
+            vstatic(ws, f"B{rr}", rtpv(key), PCT)
+        vstatic(ws, f"C{rr}", rtpv(key), PCT)
         put(ws, f"D{rr}", f'=IF(ABS(B{rr}-C{rr})<1E-9,"match","differs")', align=CENTER)
-        if simname and simname in simrow:
-            static(ws, f"E{rr}", simrow[simname]["simulated"], PCT, "Static: reports/simulation.json")
-            put(ws, f"F{rr}", f"=(E{rr}-C{rr})/{simrow[simname]['se']}", fmt="+0.00;-0.00")
+        if simname:
+            sim_cells(rr, simname)
         put(ws, f"G{rr}", how, F_SUB)
     rt = 6 + len(comp)
     put(ws, f"A{rt}", "TOTAL RTP", F_BOLD, fill=FILL_KEY)
     put(ws, f"B{rt}", f"=SUM(B6:B{rt - 1})", F_BOLD, PCT, FILL_KEY)
-    static(ws, f"C{rt}", rtp["TOTAL"], PCT)
+    vstatic(ws, f"C{rt}", rtpv("TOTAL"), PCT)
     put(ws, f"D{rt}", f'=IF(ABS(B{rt}-C{rt})<1E-9,"match","differs")', F_BOLD, align=CENTER)
-    if "RTP: total" in simrow:
-        static(ws, f"E{rt}", simrow["RTP: total"]["simulated"], PCT, "Static: reports/simulation.json")
-        put(ws, f"F{rt}", f"=(E{rt}-C{rt})/{simrow['RTP: total']['se']}", fmt="+0.00;-0.00")
+    sim_cells(rt, "RTP: total")
     B.name("RTP_total", ws, f"B{rt}")
     rr = rt + 1
     put(ws, f"A{rr}", "Live formulas reproduce the Python calculator?", F_BOLD)
@@ -834,39 +943,48 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
     r = rr + 3
     section(ws, f"A{r}", "Key figures")
     header(ws, r + 1, 1, ["Figure", "Exact (live)", "Python calculator", "Agreement", "", "", "Notes"])
-    fs = rep["features"]
     kf = [
-        ("Hit frequency (base spin pays)", "=B_hit", st["hit_frequency"], PCT2, ""),
-        ("Bonus trigger", "=1/B_trig", st["bonus_trigger_1_in"], ONEIN, "3+ scatters, then 50/50 alive or dead"),
-        ("Nine Lives: expected free spins", "=NL_spins", fs["nine_lives"]["expected_spins"], NUM2, ""),
-        ("Nine Lives: expected win (x bet)", "=NL_ev", fs["nine_lives"]["ev_bets"], NUM2, "before the cap"),
-        ("Hold & Win: expected win (x bet)", "=HW_ev", fs["hold_and_win"]["ev_bets"], NUM2, "before the cap"),
-        ("Hold & Win: Grand odds per feature", "=1/HW_pgrand", fs["hold_and_win"]["grand_1_in_features"], ONEIN, ""),
-        ("Meter fills (Half-Life rounds)", "=Meter_N/Clicks", rep["half_life"]["spins_per_fill"], ONEIN,
+        ("Hit frequency (base spin pays)", "=B_hit", lambda q: q["stats"]["hit_frequency"], PCT2, ""),
+        ("Bonus trigger", "=1/B_trig", lambda q: q["stats"]["bonus_trigger_1_in"], ONEIN,
+         "3+ scatters, then 50/50 alive or dead"),
+        ("Nine Lives: expected free spins", "=NL_spins", lambda q: q["features"]["nine_lives"]["expected_spins"],
+         NUM2, ""),
+        ("Nine Lives: expected win (x bet)", "=NL_ev", lambda q: q["features"]["nine_lives"]["ev_bets"], NUM2,
+         "before the cap"),
+        ("Hold & Win: expected win (x bet)", "=HW_ev", lambda q: q["features"]["hold_and_win"]["ev_bets"], NUM2,
+         "before the cap"),
+        ("Hold & Win: Grand odds per feature", "=1/HW_pgrand",
+         lambda q: q["features"]["hold_and_win"]["grand_1_in_features"], ONEIN, ""),
+        ("Meter fills (Half-Life rounds)", "=Meter_N/Clicks", lambda q: q["half_life"]["spins_per_fill"], ONEIN,
          "spins per fill"),
-        ("Bonus: max-win cap correction (x bet)", None, rep["bonus_buy"]["bonus_ev_bets"] - fs["bonus_ev_bets"],
+        ("Bonus: max-win cap correction (x bet)", None,
+         lambda q: q["bonus_buy"]["bonus_ev_bets"] - q["features"]["bonus_ev_bets"],
          NUM, "static: E[min(bonus, cap)] - E[bonus]"),
         ("Bonus Buy price (x bet)", "=ROUND((P_alive*NL_ev+(1-P_alive)*HW_ev+B{prev})/BuyTarget,1)",
-         rep["bonus_buy"]["price_x_bet"], "0.0", "capped bonus EV / target RTP, rounded to 0.1x"),
-        ("Standard deviation per round (x bet)", None, st["sd_round_bets"], NUM2, "static (full distribution)"),
-        ("Volatility index (90%)", None, st["volatility_index_90"], NUM2, "static"),
-        ("Max win (5000x) odds", None, st["max_win_1_in"], ONEIN, "static"),
+         lambda q: q["bonus_buy"]["price_x_bet"], "0.0", "capped bonus EV / target RTP, rounded to 0.1x"),
+        ("Standard deviation per round (x bet)", None, lambda q: q["stats"]["sd_round_bets"], NUM2,
+         "static (full distribution)"),
+        ("Volatility index (90%)", None, lambda q: q["stats"]["volatility_index_90"], NUM2, "static"),
+        ("Max win (5000x) odds", None, lambda q: q["stats"]["max_win_1_in"], ONEIN, "static"),
     ]
-    for j, (lab, f, py, fmt, nt) in enumerate(kf):
+    for j, (lab, f, get, fmt, nt) in enumerate(kf):
         rr = r + 2 + j
+        py = [get(q) for q in R]
         put(ws, f"A{rr}", lab, F_BOLD)
         if f:
             put(ws, f"B{rr}", f.replace("{prev}", str(rr - 1)), fmt=fmt)
             put(ws, f"D{rr}", f'=IF(ABS(B{rr}-C{rr})<1E-6*MAX(1,ABS(C{rr})),"match","differs")', align=CENTER)
         else:
-            static(ws, f"B{rr}", py, fmt)
-        static(ws, f"C{rr}", py, fmt)
+            vstatic(ws, f"B{rr}", py, fmt)
+        vstatic(ws, f"C{rr}", py, fmt)
         put(ws, f"G{rr}", nt, F_SUB)
     r = r + 3 + len(kf)
     section(ws, f"A{r}", "Sheets")
     guide = [
-        ("Inputs", "paytable, box weights, bonus, meter, jackpot and bet parameters (editable)"),
-        ("Reels", "base and free-spin strips (editable) and symbol counts"),
+        ("Inputs", "RTP version; paytable, box weights, bonus, meter, jackpot and bet parameters (editable)"),
+        ("Versions", "the 96%, 94% and 92% versions side by side, and how their strips differ"),
+        ("Base strips", "base-game strips of every version (editable)"),
+        ("Reels", "the selected version's base strips, free-spin strips (editable) and symbol counts"),
         ("Windows", "the 3 visible symbols at every stop"),
         ("Base game / Free spins", "one spin, exact: ways, scatters, trigger, hit frequency"),
         ("Nine Lives", "absorbing Markov chain, fundamental matrix, Wald's identity"),
@@ -876,7 +994,7 @@ def build(cfg, rep: dict, sim: dict | None) -> Book:
         ("Distribution", "win buckets, tail odds, volatility (static)"),
         ("Simulation", "z-scores of the simulated engine against the exact values"),
         ("Market", "MGA / GB / Germany rules and what this game must change"),
-        ("Methods", "every formula, where it lives, and the tutorial section that derives it"),
+        ("Methods", "every formula, where it lives, and the section of the design notes that derives it"),
     ]
     for j, (s, d) in enumerate(guide):
         put(ws, f"A{r + 1 + j}", s, F_BOLD, border=False)
@@ -925,7 +1043,8 @@ def build_market(B: Book, cfg):
            height=20)
     rows = [
         ("Minimum RTP", "85% (lowered from 92% in 2021)", "No statutory minimum found",
-         "No statutory minimum found", "96.00% in every market variant below that keeps all features", "MGA-RTP"),
+         "No statutory minimum found", "96%, 94% or 92% (operator's choice of version, Inputs); every "
+         "version clears the 85% MGA floor", "MGA-RTP"),
         ("Maximum stake per game", "None found", "£5 per game cycle (age 25+); £2 (age 18-24)",
          "€1 by default; tiered up to €5 with GGL approval since 1 Jul 2026", "Bets €0.10-€5: cap at £2/£5 by "
          "age in GB, €1 in Germany unless approved", "UK-STAKE, DE-STAKE, DE-22a"),
@@ -994,59 +1113,157 @@ METHODS = [
     ("Absence probability", "P(c_i(s) = 0) = #{stops whose window has no s, WILD (or BOX)} / L_i",
      "Base game / Free spins, section 2",
      "Depends on the arrangement: stacking a symbol at fixed count makes it absent more often (fewer, bigger hits).",
-     "2.6"),
+     "4.2"),
     ("Ways win", "E[W_s] = sum_k pay(s,k) prod_{i<=k} E[c_i(s)] P(c_{k+1}(s) = 0)",
      "Base game / Free spins, section 3",
      "The win is pay x c_1 ... c_k on the event c_{k+1} = 0; reels are independent, so the expectation "
-     "factorises.", "2.2"),
+     "factorises.", "3.3"),
     ("Mystery box", "E[W] = sum_r w_r E[W | reveal r]", "Base game / Free spins, section 3 (BoxP)",
      "Condition on the shared reveal: given r the reels are independent again. If no box shows, the reveal does "
-     "not matter, so it can always be drawn.", "2.3"),
+     "not matter, so it can always be drawn.", "5.2"),
     ("Scatter count", "P(K = k): convolution of one Bernoulli per reel", "Base game / Free spins, section 4",
-     "Scatters are at least 3 apart on a strip, so a window shows at most one (checked).", "2.4"),
+     "Scatters are at least 3 apart on a strip, so a window shows at most one (checked).", "6.2"),
     ("Hit frequency", "1 - sum_{k<=2} sum_j P(no ways win, j on reels 1-3) P(K_45 = k - j)",
      "Base game / Free spins, section 5",
-     "A win needs reels 1-3; the joint no-win table of reels 1-3 is an exact enumeration (static).", "2.5"),
+     "A win needs reels 1-3; the joint no-win table of reels 1-3 is an exact enumeration (static).", "3.6"),
     ("Nine Lives length", "E[N] = [(I - Q)^-1 1]_start", "Nine Lives",
      "Lives perform a random walk with drift E[D] < 0, capped at 9 and absorbed at 0; the fundamental matrix "
-     "gives expected visits.", "3.2"),
+     "gives expected visits.", "7.3"),
     ("Nine Lives win", "E[sum_{t<=N} W_t] = E[N] E[W]", "Nine Lives", "Wald's identity (N is a stopping time).",
-     "3.3"),
+     "7.4"),
     ("Nine Lives criticality", "E[N] ~ lives / |E[D]|", "Nine Lives (drift)",
-     "Near zero drift the feature length explodes: the hit rate of free spins is a sensitive lever.", "3.4"),
+     "Near zero drift the feature length explodes: the hit rate of free spins is a sensitive lever.", "7.5"),
     ("Hold & Win chain", "visits(f,3) = [f = start] + sum_{f'<f} visits(f', r>=1) Binom(15-f', q)(f - f')",
      "Hold & Win", "State (coins, respins left); coins only increase, so the chain is acyclic and solved forward.",
-     "4.2"),
+     "8.2"),
     ("Hold & Win win", "E[win] = E[F] E[coin] + P(F = 15) Grand", "Hold & Win",
-     "Coin values are i.i.d. and independent of the number of coins (compound sum).", "4.3"),
+     "Coin values are i.i.d. and independent of the number of coins (compound sum).", "8.3"),
     ("Bonus", "E[bonus] = p E[NL] + (1 - p) E[HW]", "Summary",
-     "A 50/50 mixture; its variance adds the spread between the two means (law of total variance).", "5.1"),
-    ("Max-win cap", "E[min(X, 5000)] - E[X]", "Summary (static)", "Needs the full round distribution (FFT).", "5.2"),
+     "A 50/50 mixture; its variance adds the spread between the two means (law of total variance).", "9.2"),
+    ("Max-win cap", "E[min(X, 5000)] - E[X]", "Summary (static)", "Needs the full round distribution (FFT).", "13.1"),
     ("Volatility index", "VI = 1.645 sd", "Distribution (static)",
-     "90% one-sided normal quantile; the felt volatility excludes the 1000x+ tail.", "5.3"),
+     "90% one-sided normal quantile; the felt volatility excludes the 1000x+ tail.", "13.2"),
     ("Jackpot RTP", "RTP = c (S + C) / (C - S)", "Jackpots",
      "Renewal-reward: per cycle the pot pays (S + C)/2 on average, and players fund (C - S)/2 of it; the operator "
-     "funds the seed.", "6.3"),
+     "funds the seed.", "10.3"),
     ("Jackpot drop chance", "P(drop | level J) = c b / (C - J)", "Jackpots (what-if)",
-     "The threshold is uniform on [S, C] and has not been passed yet: proportional to the bet b.", "6.2"),
+     "The threshold is uniform on [S, C] and has not been passed yet: proportional to the bet b.", "10.2"),
     ("Half-Life RTP", "RTP = (clicks per spin) x base / N", "Half-Life",
      "Each click stores its bet; the prize is base x average stored bet, so the RTP does not depend on how bets "
-     "vary.", "7.1"),
+     "vary.", "11.3"),
     ("Half-Life fairness", "E[Z_T] = Z_0 for every collect time T <= cap", "Half-Life",
      "Z_t = base 2^{t/tau} 1{T_decay > t} is a martingale; the cap makes stopping times bounded (optional "
-     "stopping).", "7.2"),
-    ("Bonus Buy price", "price = E[capped bonus] / target RTP, rounded to 0.1", "Summary", "", "8"),
+     "stopping).", "11.4"),
+    ("Bonus Buy price", "price = E[capped bonus] / target RTP, rounded to 0.1", "Summary", "", "9.3"),
     ("Simulation check", "z = (simulated - exact) / SE; pass if all |z| < 4 and the chi-square p > 0.001",
      "Simulation", "SE from the exact sd, binomial with exact p, or batch means for persistent-state parts; "
-                   "unfinished meter and pot cycles are credited by a relative value function.", "9"),
+                   "unfinished meter and pot cycles are credited by a relative value function.", "14.2"),
 ]
+
+
+METHODS.append(("RTP versions", "same game, base paying symbols swapped down the paytable: 96% > 94% > 92%",
+                "Versions, Base strips",
+                "Counts of SCAT, CLICK, BOX and WILD are kept on every reel, so the trigger, meter, scatter pays, "
+                "bonus and jackpots are identical; only the base ways RTP moves. The Bonus Buy is re-priced to the "
+                "version's target.", "12.3"))
+
+
+def build_versions(ws, vers, vlab, cfgs, R, bs_cols, srow0, srow1, all_syms, names):
+    nv = len(vers)
+    title(ws, "RTP versions: one game, three returns",
+          "An operator chooses the version (Inputs, RTP version). Versions differ only in which paying symbols sit on "
+          "the base strips; every feature, the trigger and the jackpots are shared. The Bonus Buy price follows the "
+          "target.")
+    vcols = [col(2 + j) for j in range(nv)]
+    live = col(2 + nv)
+    header(ws, 5, 1, ["Version"] + vlab + ["Selected (live)"])
+    for j, c in enumerate(vcols):       # header cells double as the dropdown list (VerLabels)
+        ws[f"{c}5"].value = vlab[j]
+    put(ws, "A6", "Target RTP (and Bonus Buy target)", F_BOLD)
+    for j, v in enumerate(vers):
+        inp(ws, f"{vcols[j]}6", cfgs[v].raw["bonus"]["bonus_buy"]["target_rtp"], PCT2)
+    put(ws, f"{live}6", "=BuyTarget", F_LINK, PCT2)
+    put(ws, "A7", "Selected on Inputs", F_BOLD)
+    for j, c in enumerate(vcols):
+        put(ws, f"{c}7", f'=IF(VerIdx={j + 1},"selected","")', F_BOLD, align=CENTER)
+
+    section(ws, "A9", "Par figures (exact, Python calculator; the live column recomputes the selected version)")
+    header(ws, 10, 1, ["Figure"] + vlab + ["Selected (live)"])
+    rows = [
+        ("Total RTP", lambda q: q["rtp"]["TOTAL"], PCT, "=RTP_total"),
+        ("  Base game: ways", lambda q: q["rtp"]["base game ways"], PCT, "=B_ways"),
+        ("  Base game: scatter pays", lambda q: q["rtp"]["base game scatter pays"], PCT, "=B_scat"),
+        ("  Nine Lives", lambda q: q["rtp"]["Nine Lives"], PCT, "=B_trig*P_alive*NL_ev"),
+        ("  Hold & Win", lambda q: q["rtp"]["Hold & Win"], PCT, "=B_trig*(1-P_alive)*HW_ev"),
+        ("  Max-win cap", lambda q: q["rtp"]["max-win cap effect"], PCT, None),
+        ("  Half-Life", lambda q: q["rtp"]["Half-Life"], PCT, "=HL_rtp"),
+        ("  Progressive jackpots", lambda q: q["rtp"]["jackpots"], PCT, "=JP_rtp"),
+        ("Hit frequency", lambda q: q["stats"]["hit_frequency"], PCT2, "=B_hit"),
+        ("Bonus trigger", lambda q: q["stats"]["bonus_trigger_1_in"], ONEIN, "=1/B_trig"),
+        ("Bonus Buy price (x bet)", lambda q: q["bonus_buy"]["price_x_bet"], "0.0", None),
+        ("Standard deviation per round (x bet)", lambda q: q["stats"]["sd_round_bets"], NUM2, None),
+        ("Volatility index (90%)", lambda q: q["stats"]["volatility_index_90"], NUM2, None),
+        ("P(win of 1000x or more)", lambda q: q["stats"]["p_1000x_plus"], "0.000E+00", None),
+        ("Max win (5000x) odds", lambda q: q["stats"]["max_win_1_in"], ONEIN, None),
+        ("P(win below stake)", lambda q: q["stats"]["p_win_below_stake"], PCT2, None),
+    ]
+    for j, (lab, get, fmt, f) in enumerate(rows):
+        rr = 11 + j
+        put(ws, f"A{rr}", lab, F_BOLD if not lab.startswith(" ") else F_BASE)
+        for k, q in enumerate(R):
+            static(ws, f"{vcols[k]}{rr}", get(q), fmt, "Static: reports/calculator*.json")
+        if f:
+            put(ws, f"{live}{rr}", f, F_BOLD, fmt)
+    r = 12 + len(rows)
+    note(ws, f"A{r}", "Only the base ways RTP and the hit frequency move between versions; the features are "
+                      "untouched. Their pays are shared with free spins, so the paytable could not be scaled instead "
+                      "without changing Nine Lives.")
+
+    r += 2
+    section(ws, f"A{r}", "Paying symbols on each base reel (live counts from the Base strips sheet)")
+    hdr = ["Symbol"]
+    for j in range(nv):
+        hdr += [f"{vlab[j]}: R{i + 1}" for i in range(5)]
+    header(ws, r + 1, 1, hdr + [f"Change {vers[-1]} vs {vers[0]}"], height=30)
+    for c in range(2 + nv, 2 + 5 * nv + 1):
+        ws.column_dimensions[col(c)].width = 9
+    for c in vcols:
+        ws.column_dimensions[c].width = 14
+    for k, s in enumerate(all_syms):
+        rr = r + 2 + k
+        put(ws, f"A{rr}", s, F_BOLD)
+        for j in range(nv):
+            for i in range(5):
+                c = bs_cols[j][i]
+                put(ws, f"{col(2 + 5 * j + i)}{rr}",
+                    f"=COUNTIF('Base strips'!{c}${srow0}:{c}${srow1},$A{rr})", fmt="0")
+        first, last = col(2), col(2 + 5 * (nv - 1))
+        put(ws, f"{col(2 + 5 * nv)}{rr}",
+            f"=SUM({last}{rr}:{col(1 + 5 * nv)}{rr})-SUM({first}{rr}:{col(6)}{rr})", F_BOLD, '+0;-0;0')
+    r_end = r + 1 + len(all_syms)
+    fixed = [s for s in all_syms if s not in names]
+    rr = r_end + 1
+    put(ws, f"A{rr}", "SCAT, CLICK, BOX, WILD identical in every version?", F_BOLD)
+    checks = []
+    for s in fixed:
+        srow = r + 2 + all_syms.index(s)
+        for j in range(1, nv):
+            checks.append(f"SUMPRODUCT(ABS({col(2 + 5 * j)}{srow}:{col(6 + 5 * j)}{srow}-B{srow}:F{srow}))")
+    put(ws, f"B{rr}", '=IF(' + "+".join(checks) + '=0,"YES","NO: features no longer shared")', F_BOLD)
+    note(ws, f"A{rr + 2}", "Downgrade ladder: going 96 -> 94 -> 92 a paying symbol is only ever replaced by a "
+                           "lower-paying one (on every reel, the count among the top-k paying symbols never "
+                           "increases), so each version is a uniform downgrade of the one above it.")
+    note(ws, f"A{rr + 3}", "Regenerate the strips: python3 tools/build_variants.py (annealing on the counts with "
+                           "the RTP target, hit frequency and the ladder as constraints), then rerun the calculator "
+                           "and this script.")
+    ws.freeze_panes = "B6"
 
 
 def build_methods(B: Book):
     ws = B.sheet("Methods", {"A": 24, "B": 52, "C": 30, "D": 70, "E": 10}, GOLD)
-    title(ws, "Methods", "Every formula in this workbook, where it lives, and the section of the maths tutorial "
-          "(docs/tutorial/maths_tutorial.pdf) that derives it.")
-    header(ws, 4, 1, ["Quantity", "Formula", "Sheet", "Why it holds", "Tutorial §"])
+    title(ws, "Methods", "Every formula in this workbook, where it lives, and the section of the design notes "
+          "(docs/design_notes.pdf) that derives it.")
+    header(ws, 4, 1, ["Quantity", "Formula", "Sheet", "Why it holds", "Guide §"])
     for j, row in enumerate(METHODS):
         rr = 5 + j
         for k, v in enumerate(row):
@@ -1055,12 +1272,27 @@ def build_methods(B: Book):
     ws.freeze_panes = "A5"
 
 
+def load_versions():
+    """Config, calculator report and simulation report (or None) of every RTP version, default first."""
+    raw = json.loads((ROOT / "config" / "schrodinger.json").read_text())
+    cfgs, reps, sims = {}, {}, {}
+    for v in rtp_versions(raw):
+        cfgs[v] = load_config(rtp=v)
+        cp = ROOT / "reports" / report_file("calculator", v)
+        if not cp.exists():
+            raise SystemExit(f"missing {cp.relative_to(ROOT)}: run python3 -m calculator --rtp all")
+        reps[v] = json.loads(cp.read_text())
+        sp = ROOT / "reports" / report_file("simulation", v)
+        sims[v] = json.loads(sp.read_text()) if sp.exists() else None
+    return cfgs, reps, sims
+
+
 def main():
-    cfg = load_config()
-    rep = json.loads((ROOT / "reports" / "calculator.json").read_text())
-    simp = ROOT / "reports" / "simulation.json"
-    sim = json.loads(simp.read_text()) if simp.exists() else None
-    B = build(cfg, rep, sim)
+    cfgs, reps, sims = load_versions()
+    missing = [v for v, s in sims.items() if s is None]
+    if missing:
+        print(f"warning: no simulation report for version(s) {', '.join(missing)}: Simulation sheet left empty")
+    B = build(cfgs, reps, sims)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     B.wb.save(OUT)
     print(f"written {OUT.relative_to(ROOT)}")

@@ -1,6 +1,7 @@
-"""Run the exact calculator:  python -m calculator [config.json]
+"""Run the exact calculator:  python -m calculator [--rtp 96|94|92|all] [config.json]
 
-Prints the RTP breakdown and key statistics and writes reports/calculator.json.
+Prints the RTP breakdown and key statistics and writes reports/calculator.json
+(reports/calculator_94.json for the 94% version, and so on).
 """
 from __future__ import annotations
 
@@ -9,16 +10,17 @@ import sys
 import time
 from pathlib import Path
 
-from engine.config import DEFAULT_PATH, load_config
+from engine.config import DEFAULT_PATH, load_config, report_file, rtp_versions
 
 from .report import compute
 
 
-def main(path: str = str(DEFAULT_PATH)) -> None:
+def main(path: str = str(DEFAULT_PATH), rtp: str | None = None) -> None:
     t = time.time()
-    cfg = load_config(path)
+    cfg = load_config(path, rtp)
     rep = compute(cfg)
-    print(f"Exact calculator - {cfg.raw['game']} v{cfg.raw['version']}  ({time.time() - t:.1f}s)\n")
+    print(f"Exact calculator - {cfg.raw['game']} v{cfg.raw['version']}, RTP version "
+          f"{cfg.raw.get('rtp_version', '96')}  ({time.time() - t:.1f}s)\n")
     print("RTP breakdown")
     for k, v in rep.rtp.items():
         print(f"  {k:28s} {100 * v:8.4f}%")
@@ -43,9 +45,21 @@ def main(path: str = str(DEFAULT_PATH)) -> None:
         print(f"  {k:52s} {v}")
     out = Path("reports")
     out.mkdir(exist_ok=True)
-    (out / "calculator.json").write_text(json.dumps(rep.to_dict(), indent=1, default=str))
-    print("\nwritten reports/calculator.json")
+    name = report_file("calculator", rtp)
+    d = rep.to_dict()
+    d["rtp_version"] = cfg.raw.get("rtp_version", "96")
+    (out / name).write_text(json.dumps(d, indent=1, default=str))
+    print(f"\nwritten reports/{name}\n")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("config", nargs="?", default=str(DEFAULT_PATH))
+    ap.add_argument("--rtp", default=None, help="RTP version (96, 94, 92) or 'all'")
+    a = ap.parse_args()
+    if a.rtp == "all":
+        for v in rtp_versions(json.loads(Path(a.config).read_text())):
+            main(a.config, v)
+    else:
+        main(a.config, a.rtp)

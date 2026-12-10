@@ -68,7 +68,7 @@ def test_nights_and_save_roundtrip():
     assert s2.stats() == json.loads(json.dumps(s.stats()))
 
 
-def test_debug_meter_fill_is_paid_but_not_counted():
+def test_debug_meter_fill_is_neither_paid_nor_counted():
     t = [0.0]
     s = Session(seed=11, clock=lambda: t[0])
     s.spin()
@@ -78,5 +78,5 @@ def test_debug_meter_fill_is_paid_but_not_counted():
     t[0] += 1.0
     s.hl_collect()
     y = s.stats()["you"]
-    assert y["debug_fills"] == 1 and y["features"]["hl_fills"] == 0 and len(y["hl"]) == 1
+    assert y["debug_fills"] == 1 and y["features"]["hl_fills"] == 0 and len(y["hl"]) == 0
     assert s.player.credits_cents == s.deposits_cents - y["staked_cents"] + y["won_cents"]

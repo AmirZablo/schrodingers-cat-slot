@@ -15,6 +15,9 @@ const BASE_MS = 1100;         // first reel stops after this
 const STAGGER_MS = 280;       // each later reel stops this much later
 const TEASE_MS = 900;         // extra time when the bonus is one scatter away
 const FAST = { base: 520, stagger: 130 };   // free spins: quicker, no anticipation
+const SVGNS = "http://www.w3.org/2000/svg";
+// one colour per winning symbol of a spin, in the order the engine lists the wins
+export const LINE_COLOURS = ["#fbeaa0", "#5fd1c0", "#f08a7e", "#b9a2f0", "#9be15d", "#7cc4f4"];
 
 export class Reels {
   constructor(el, strips) {
@@ -32,6 +35,10 @@ export class Reels {
       el.append(reel);
       this.reels.push({ reel, strip });
     }
+    this.lines = document.createElementNS(SVGNS, "svg");   // win lines, drawn over the reels
+    this.lines.classList.add("ways-lines");
+    this.lines.setAttribute("aria-hidden", "true");
+    el.append(this.lines);
   }
 
   cell(name) {
@@ -45,6 +52,7 @@ export class Reels {
   // Draw a grid at rest (grid[reel][row]).
   render(grid) {
     this.grid = grid;
+    this.clearLines();
     this.reels.forEach(({ strip }, r) => {
       strip.getAnimations().forEach((a) => a.cancel());
       strip.replaceChildren(...grid[r].map((s) => this.cell(s)));
@@ -64,6 +72,7 @@ export class Reels {
     const old = this.grid || grid;
     const h = this.reels[0].reel.clientHeight / ROWS;
     let scattersSoFar = 0;
+    let seen = 0;                                   // observers landed so far (for the rising chime)
     let extra = 0;                                  // anticipation delays every later reel too
     const landings = [];
     let teaseFrom = 5;                              // first reel that spins on while 2 observers show
@@ -91,8 +100,12 @@ export class Reels {
         anim.cancel();
         reel.classList.remove("spinning", "tease");
         sfx.reelStop(r);
-        if (grid[r].includes("SCAT")) sfx.scatter();
-        if (r === teaseFrom - 1) {                  // this reel showed the second observer: tease the rest
+        if (grid[r].includes("SCAT")) {
+          seen += grid[r].filter((s) => s === "SCAT").length;
+          sfx.scatter(seen);
+          this.cellsAt(r).forEach((c) => { if (c.dataset.sym === "SCAT") c.classList.add("landed"); });
+        }
+        if (teaseFrom < 5 && r === teaseFrom - 1) {   // this reel showed the second observer: tease the rest
           sfx.tease();
           for (let k = teaseFrom; k < 5; k++) this.reels[k].reel.classList.add("tease");
           onTease();
@@ -152,6 +165,70 @@ export class Reels {
     }));
   }
 
+  // Trace each way win over the reels. A win "CAT x4, 6 ways" is every path that
+  // takes one CAT-or-WILD cell from each of reels 1..4; joining every such cell
+  // on a reel to every such cell on the next reel draws exactly the union of
+  // those paths (at most 9 segments between two reels, never 243 lines).
+  trace(spin) {
+    this.clearLines();
+    const wins = spin.way_wins || [];
+    if (!wins.length) return;
+    const W = this.el.clientWidth, H = this.el.clientHeight;
+    this.lines.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const g = spin.grid_revealed || spin.grid;
+    const at = (r, row) => {
+      const reel = this.reels[r].reel;
+      const h = reel.clientHeight / ROWS;
+      return [reel.offsetLeft + reel.offsetWidth / 2, reel.offsetTop + (row + 0.5) * h];
+    };
+    wins.forEach((w, i) => {
+      const dy = (i - (wins.length - 1) / 2) * 5;          // wins that share a cell stay apart
+      const cols = [];
+      for (let r = 0; r < w.length; r++) {
+        cols.push(g[r].map((s, row) => (s === w.symbol || s === "WILD" ? row : -1)).filter((row) => row >= 0));
+      }
+      let d = "";
+      for (let r = 0; r + 1 < cols.length; r++) {
+        for (const a of cols[r]) for (const b of cols[r + 1]) {
+          const [x0, y0] = at(r, a), [x1, y1] = at(r + 1, b);
+          d += `M${x0.toFixed(1)} ${(y0 + dy).toFixed(1)}L${x1.toFixed(1)} ${(y1 + dy).toFixed(1)}`;
+        }
+      }
+      const colour = LINE_COLOURS[i % LINE_COLOURS.length];
+      const grp = document.createElementNS(SVGNS, "g");
+      grp.style.setProperty("--line", colour);
+      for (const cls of ["shadow", "line"]) {
+        const path = document.createElementNS(SVGNS, "path");
+        path.setAttribute("d", d);
+        path.setAttribute("pathLength", "1");
+        path.classList.add(cls);
+        path.style.animationDelay = `${i * 120}ms`;
+        grp.append(path);
+      }
+      cols.forEach((rows, r) => rows.forEach((row) => {
+        const [x, y] = at(r, row);
+        const dot = document.createElementNS(SVGNS, "circle");
+        dot.setAttribute("cx", x.toFixed(1));
+        dot.setAttribute("cy", (y + dy).toFixed(1));
+        dot.setAttribute("r", "5");
+        grp.append(dot);
+      }));
+      this.lines.append(grp);
+      setTimeout(() => sfx.lineWin(i), ms(i * 160));
+      // a ring flashes on each cell of this win as its line is drawn
+      cols.forEach((rows, r) => rows.forEach((row) => {
+        const c = this.cellsAt(r)[row];
+        if (!c) return;
+        c.style.setProperty("--ring", colour);
+        c.classList.remove("ring"); void c.offsetWidth; c.classList.add("ring");
+      }));
+    });
+  }
+
+  clearLines() {
+    if (this.lines) this.lines.replaceChildren();
+  }
+
   pulse(symbol) {
     const hits = [];
     this.reels.forEach((_, r) => this.cellsAt(r).forEach((c) => {
@@ -161,6 +238,7 @@ export class Reels {
   }
 
   clearMarks() {
-    this.el.querySelectorAll(".cell").forEach((c) => c.classList.remove("win", "dim", "pulse", "collapsed"));
+    this.clearLines();
+    this.el.querySelectorAll(".cell").forEach((c) => c.classList.remove("win", "dim", "pulse", "collapsed", "ring", "landed"));
   }
 }

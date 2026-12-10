@@ -1,6 +1,6 @@
 // Piece 1: a bare page that drives the engine and prints raw JSON.
 // Open with ?selftest to run an automatic check (used by the headless test).
-import { GameAPI, SAVE_KEY } from "./game-api.js";
+import { GameAPI, chosenRtp, saveKey } from "./game-api.js";
 
 const $ = (id) => document.getElementById(id);
 const eur = (c) => "€" + (c / 100).toFixed(2);
@@ -48,8 +48,9 @@ game.on("night_done", (out) => {
 
 async function main() {
   const t0 = performance.now();
+  const rtp = chosenRtp();
   const boot = await game.boot(new URLSearchParams(location.search).has("selftest") ? null
-    : localStorage.getItem(SAVE_KEY));
+    : localStorage.getItem(saveKey(rtp)), rtp);
   $("status").textContent = `Ready in ${((performance.now() - t0) / 1000).toFixed(1)} s ` +
     `(game v${boot.meta.game_version}, bundle ${boot.meta.bundle}, exact RTP ${(100 * boot.exact.rtp.TOTAL).toFixed(4)}%)`;
   for (const b of boot.state.bets_cents) $("bet").add(new Option(eur(b), b, false, b === boot.state.bet_cents));
@@ -76,7 +77,7 @@ async function main() {
     if (out.result) $("hl").textContent = out.result.win_cents ? `collected ${eur(out.result.win_cents)}` : "decayed: nothing";
     $("hlcollect").disabled = true;
   };
-  $("reset").onclick = () => { localStorage.removeItem(SAVE_KEY); location.reload(); };
+  $("reset").onclick = () => { localStorage.removeItem(saveKey(game.rtp)); location.reload(); };
 
   if (new URLSearchParams(location.search).has("selftest")) await selftest(t0);
 }

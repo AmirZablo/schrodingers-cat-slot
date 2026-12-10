@@ -37,6 +37,11 @@ class HalfLifeRound:
     _decay_time: float        # hidden: never sent to the display layer
 
     @property
+    def decay_time(self) -> float:
+        """SIMULATOR ONLY (the lab's Half-Life panel): the hidden decay time. Never sent to the page."""
+        return self._decay_time
+
+    @property
     def t_cap(self) -> float:
         return self.tau * math.log2(self.cap_multiplier)
 
