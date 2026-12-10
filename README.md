@@ -1,36 +1,91 @@
-# Schrödinger's Cat: a slot game with its maths in the open
+# Schrödinger's Cat
 
-**[Play it in the browser](https://amirzablo.github.io/schrodingers-cat-slot/)**: play money only, no sign-up. The first visit downloads about 10 MB of Python.
+A 5×3, 243-ways video slot with its mathematics computed exactly, verified by simulation and displayed beside the game while it is played. Play money only.
+
+**[Play in the browser](https://amirzablo.github.io/schrodingers-cat-slot/)** · [Design notes (PDF)](docs/design_notes.pdf) · [PAR workbook (.xlsx)](docs/par/SchrodingersCat_PAR.xlsx)
 
 ![The game on the left, live statistics on the right](docs/img/game.png)
 
-A complete 5×3, 243-ways video slot designed from the maths up, on the theme of Schrödinger's thought experiment: a cat in a sealed box, alive and dead until someone looks, its fate tied to one radioactive atom. Each piece of the experiment is a mechanic with the mathematics the physics suggests: the mystery box collapses like a measurement, the bonus asks whether the cat is alive, and the Half-Life minigame follows the law of radioactive decay.
+## Contents
 
-The left half is the game; it also works on a phone. The right half shows, while you play, how your results compare with the exact theory: RTP convergence with PAR-style confidence limits, a bankroll fan from 2,000 simulated players, the win distribution against the exact probabilities, a z-score table, and badges for rare events with their exact odds.
+1. [The game](#1-the-game)
+2. [Mathematical model](#2-mathematical-model)
+3. [Verification](#3-verification)
+4. [Developer mode](#4-developer-mode)
+5. [Architecture](#5-architecture)
+6. [Running and rebuilding](#6-running-and-rebuilding)
 
-**⚙ Developer menu** (under the game) gathers everything that is not the game itself: verification tools, the operator's settings (RTP version, PAR sheet), and shortcuts for trying every feature at once: fill the Geiger meter for Half-Life, demo rounds of Nine Lives and Hold & Win, the 30-minute reality check, turbo animations, the PAR workbook and the design notes. Demos play the real maths at your bet, but nothing they win is paid or counted: balance, RTP, statistics and badges only ever see rounds you paid for.
+## 1. The game
 
-**Leave for the night** (in the same menu) is a developer verification tool, themed to fit the game but not a player feature: the engine plays 10⁴, 10⁵ or 10⁶ spins on the same jackpot pots, and the **Lab** tab compares only those spins with the exact maths, each panel with its own test (χ² or z, bins pooled to five expected counts):
+The theme is Schrödinger's thought experiment: a cat in a sealed box with a Geiger counter, a hammer, a vial of poison and a radioactive atom. Each element maps onto a mechanic whose mathematics follows the physics.
 
-![The Lab tab after a night of 100,000 spins](docs/img/lab.png)
-
-1. **Is the RTP right?** RTP convergence inside its confidence funnel, the RTP by component, a z-score table, and the log of nights.
-2. **Why does it converge slowly?** The win distribution; where the return lives (half of it is paid by wins of 19× or more); the chance of being ahead after n spins, and ahead by 10% or 50%, computed exactly by FFT; and the exact, strongly skewed law of a batch's RTP, which is why a Gaussian does not fit it.
-3. **Does each feature follow its law?** Waits between bonuses (geometric), Nine Lives as a Markov chain (trajectories, and the survival of its length against exact counting bands), Hold & Win boards, Half-Life judged on every recorded nucleus (each collecting strategy pays the same on average; only the risk changes), and the jackpots' rising hazard and uniform drop amounts.
-4. **Is the RNG fair?** Uniformity of every reel stop, losing streaks and the lag-1 correlation of wins, and the other random draws (box reveals, the alive/dead coin).
-
-## The game in numbers
-
-| | |
+| Element | Mechanic |
 |---|---|
-| RTP | **96.00%**: base game 58.27%, bonuses 28.76% (after the max-win cap), Half-Life 3.01%, jackpots 5.95% |
-| Volatility | σ = 9.94 bets per round, VI(90%) = 16.4; 13.1 bets at €1 with jackpots and Half-Life |
-| Hit frequency | 1 in 3.99 |
-| Bonus trigger | 1 in 186 spins; Bonus Buy at 55.8× (RTP 96.08%) |
-| Max win | 5,000× the bet, hit 1 in 377,000 rounds |
-| Jackpots | three must-drop-by pots (MINI, MINOR, MAJOR) |
+| Wave function ψ | Wild on reels 2–5; substitutes for every paying symbol |
+| The closed box | Mystery symbol in stacks of 3; all boxes on the grid collapse to one paying symbol after the stop |
+| Observer's eye | Scatter; 3 or more open the box and start the bonus |
+| Alive / dead | The bonus is a fair coin between two features |
+| Nine lives | **Nine Lives**: free spins played until the lives run out |
+| The dead cat | **Hold & Win**: coins lock in place on a 15-cell grid |
+| Geiger counter | Meter symbol; a full meter starts **Half-Life** |
+| Radioactive decay | **Half-Life**: the prize doubles every half-life until the nucleus decays |
+| — | Three shared must-drop-by jackpots: MINI, MINOR, MAJOR |
 
-**Three RTP versions: 96%, 94% and 92%.** An operator picks one in the developer menu (**RTP version**), marked as an operator setting; in a real deployment players would never see a choice. The versions differ only in which paying symbols sit on the base-game strips. The counts of scatters, wilds, boxes and meter symbols are the same on every reel, so the bonus trigger, every feature, the jackpots and the Half-Life meter are identical. Only the base-game return moves, and the Bonus Buy is re-priced to each target.
+The screen is split in two. The left half is the game; it adapts to phone screens. The right half is a statistics panel with two tabs: **You** compares the current session with the exact theory, and **Lab** compares long simulated runs with it ([§4](#4-developer-mode)).
+
+Regulatory conventions implemented: wins below the stake are not celebrated (no losses disguised as wins); a bought bonus is celebrated only above its price, with the tier set by the net result; the scatter anticipation effect fires only after the second scatter has landed; a reality check is shown every 30 minutes.
+
+## 2. Mathematical model
+
+All figures are exact (no simulation) and refer to the 96% version. The model is a single file, [`config/schrodinger.json`](config/schrodinger.json), read by the engine, the calculator and the simulator.
+
+### Headline figures
+
+| Quantity | Value |
+|---|---|
+| RTP | 96.00% |
+| Hit frequency | 25.05% (1 in 3.99) |
+| Wins below the stake | 10.22% of spins |
+| σ per round (reels + bonus) | 9.94 bets; VI(90%) = 16.3 |
+| Bonus trigger | 1 in 186 spins |
+| Max win | 5,000× the bet, 1 in 376,946 rounds |
+| Bets | €0.10 – €5.00 |
+
+### RTP budget
+
+| Component | RTP |
+|---|---|
+| Base game: ways | 57.02% |
+| Base game: scatter pays | 1.26% |
+| Nine Lives | 14.75% |
+| Hold & Win | 14.04% |
+| Max-win cap | −0.03% |
+| Half-Life | 3.01% |
+| Jackpots (MINI 3.00%, MINOR 1.00%, MAJOR 1.95%) | 5.95% |
+| **Total** | **96.00%** |
+
+### Base game
+
+- **Ways.** Wins pay left to right on adjacent reels, any row; the number of ways is the product of matching positions per reel (up to 3⁵ = 243). Pays per way, in multiples of the bet for 3/4/5 of a kind: CAT 1/4/10, VIAL 0.8/2.5/6, HAMMER 0.6/1.5/5, ATOM 0.5/1/3, BEAKER 0.3/0.8/2, MAGNET 0.3/0.6/1.5, PRISM 0.2/0.4/1, COIL 0.1/0.2/0.5. Scatters pay 2/10/50× anywhere.
+- **Reel strips.** Base strips of 47–61 stops; low symbols are stacked in threes, which controls the hit frequency at fixed symbol counts. Reels are independent, so the expected win factorises per reel and is enumerated exactly.
+- **Mystery box.** One draw for the whole grid, with weights CAT 1, VIAL 2, HAMMER 3, ATOM 4, BEAKER 6, MAGNET 6, PRISM 7, COIL 7. The round is a mixture of eight independent-reel games, computed by conditioning on the reveal.
+
+### Bonus (3+ scatters)
+
+The cat is alive with probability ½.
+
+- **Nine Lives** (alive). Free spins on dedicated strips with a 2× multiplier. Start with 9 lives (maximum 9); a losing spin costs a life, each scatter returns one. The lives count is an absorbing random walk with drift −0.45 per spin. Length from the fundamental matrix (mean 19.9 spins), mean win by Wald's identity (55.0 bets, σ = 44.5), full distribution by FFT of the characteristic function.
+- **Hold & Win** (dead). 5 coins on a 15-cell grid and 3 respins; each empty cell catches a coin with p = 0.0475 per respin, and a new coin resets the respins. Coin values 1–50× the bet. Filling all 15 cells pays the Grand, 5,000× (1 in 1,011 features). A finite Markov chain on (coins, respins); mean win 52.3 bets, σ = 161.5, almost all of it from the Grand.
+- **Bonus Buy.** 55.8× the bet, priced as E[capped bonus] / 96%; RTP 96.08%. Bought bonuses add nothing to the jackpots or the meter and are excluded from the per-spin statistics.
+
+### Persistent features
+
+- **Jackpots.** Must-drop-by pots: the drop point T ~ U[seed, cap] is drawn at each reset, and the pot drops on the spin that crosses it. Seed/cap: MINI €20/€60, MINOR €100/€400, MAJOR €1,000/€5,000. RTP per pot from renewal–reward: c(S + C)/(C − S). Given that the pot has not dropped at level J, a spin adding a drops it with probability a/(C − J), so the drop chance per spin is proportional to the bet.
+- **Geiger meter → Half-Life.** 93 meter symbols (one fill every 332 spins on average) start Half-Life, played at the average bet stored by those symbols, so the meter cannot be filled at a low bet and played at a high one. The prize starts at 10× and doubles every 1.5 s; the nucleus decays at an exponential time with the same half-life; collection is automatic at 256×. The collectable prize is a martingale: every stopping strategy has the same expectation, and collecting at 2ᵏ has variance B²(2ᵏ − 1).
+
+### RTP versions
+
+The three versions differ only in the paying symbols on the base strips. Scatter, wild, box and meter counts are identical on every reel, so the trigger rate, the features, the jackpots and the meter are the same; each lower version is a symbol-by-symbol downgrade of the one above. Strips come from an annealing search with the RTP target, the hit frequency and the downgrade ladder as constraints ([`tools/build_variants.py`](tools/build_variants.py)).
 
 | Version | Exact RTP | Hit frequency | σ (bets) | Bonus Buy |
 |---|---|---|---|---|
@@ -38,47 +93,88 @@ The left half is the game; it also works on a phone. The right half shows, while
 | 94% | 94.0012% | 24.53% | 9.93 | 57.0× |
 | 92% | 91.9996% | 26.32% | 9.90 | 58.3× |
 
-Each lower version is a uniform downgrade of the one above it: a paying symbol is only ever replaced by a lower-paying one. The strips come from an annealing search on symbol counts with the RTP target, the hit frequency and this ladder as constraints ([`tools/build_variants.py`](tools/build_variants.py)). The menu's **PAR sheet** shows the running version's par figures and links the Excel workbook and the design notes. The game's **?** button opens the player rules: symbols, pays at the current bet, features and the RTP of the version being played.
+## 3. Verification
 
-**Features, and the maths behind each one**
-- **Mystery box (superposition):** every BOX symbol collapses to the same paying symbol after the reels stop. This is a shared draw, so the wins are computed by conditioning on it.
-- **The cat is alive or dead (p = ½):** the bonus is a mixture of two features.
-  - *Nine Lives:* free spins as an absorbing random walk on the lives count. I solve its length with the fundamental matrix, its mean win with Wald's identity, and its full distribution with characteristic functions (FFT). The walk sits close to criticality, which makes the feature sensitive to tuning.
-  - *Hold & Win:* a finite Markov chain on the number of coins. The win is a compound sum, and P(Grand) is very sensitive to the per-cell probability q.
-- **Progressive jackpots:** a renewal process. The renewal–reward theorem gives each pot's RTP, and the chance of a drop is proportional to the bet.
-- **Geiger meter → Half-Life:** a crash game whose prize doubles every 1.5 s until the nucleus decays at an exponential time with the same half-life. The prize is a martingale, so every collecting strategy has the same expected value. The meter pays at the average bet, so changing your bet cannot game it.
+| Layer | What it does |
+|---|---|
+| Exact calculator ([`calculator/`](calculator)) | Full enumeration of the reels, Markov chains for the features, renewal theory for the pots, FFT for distributions. Every closed form is cross-checked against brute force. |
+| Monte Carlo ([`simulator/`](simulator)) | Runs the game engine for 10⁸ spins per version and compares 29 statistics with the calculator. Standard errors from batch means over independent renewal blocks, or from the exact σ where the calculator provides it. Max \|z\| = 2.44, 2.50, 1.98 (96/94/92%); χ² p = 0.80, 0.71, 0.97. |
+| PAR workbook ([`docs/par/`](docs/par/SchrodingersCat_PAR.xlsx)) | Industry-format report: paytable, strips, RTP breakdown, hit rates, volatility, jackpot parameters. A version selector switches every sheet; every mean is a live formula, so editing a pay or a strip recomputes the game. |
+| Tests ([`tests/`](tests)) | 92 tests: engine rules, calculator, simulator, PAR workbook, session and saves, Lab statistics; 2 more in headless Chrome. |
+| Design notes ([`docs/design_notes.pdf`](docs/design_notes.pdf)) | Derivation of every figure, decision by decision, with the effect of changing each parameter. |
 
-## How the numbers are checked
+## 4. Developer mode
 
-1. **An exact calculator** (`calculator/`) computes every figure above with no simulation: full enumeration of the reels, Markov chains for the features, and renewal theory for the pots. Every closed form is cross-checked against brute force.
-2. **A Monte Carlo simulator** (`simulator/`) runs the real game engine for 10⁸ spins per version. It compares 29 statistics with the calculator, using batch means over independent renewal blocks. Results: max |z| = 2.44, 2.50 and 1.98 for the 96%, 94% and 92% versions, χ² p-values 0.80, 0.71 and 0.97.
-3. **A PAR sheet** ([`docs/par/SchrodingersCat_PAR.xlsx`](docs/par/SchrodingersCat_PAR.xlsx)) is the industry-format summary: paytable, reel strips, RTP breakdown, hit rates, volatility and jackpot parameters. An *RTP version* dropdown switches the whole workbook between 96%, 94% and 92%, and a *Versions* tab compares them side by side. Every mean is a live Excel formula, so editing a pay or a strip symbol recomputes the game.
-4. **Design notes** ([`docs/design_notes.pdf`](docs/design_notes.pdf)) walk through the game decision by decision, with the maths behind each one: the probability space, ways, reel strips, Markov chains, renewal processes, the martingale, calibration to an RTP and hit frequency, volatility, verification and every panel of the Lab tab. Each chapter also says what would change, and by how much, if a design choice were made differently.
+A **developer menu** under the game holds everything that is not part of the player experience.
 
-## How it is built
+| Group | Tools |
+|---|---|
+| Verify | **Leave for the night**: the engine plays 10⁴, 10⁵ or 10⁶ spins on the shared pots and fills the Lab tab. **Engine self-check**: runs the engine's checks in the browser ([`web/check.html`](web/check.html)). |
+| Operator | **RTP version** selector (96/94/92%). **PAR sheet**: exact figures of the version being played, with links to the workbook and the design notes. |
+| Demos | Fill the Geiger meter; play Nine Lives or Hold & Win at the current bet; show the reality check; turbo animations. |
+| Documents | PAR workbook, design notes. |
 
-- **One engine.** The game engine is plain Python (`engine/`). The browser runs this exact code through Pyodide (Python compiled to WebAssembly) in a Web Worker that acts as the game server. The game you play is the same code that was verified, not a JavaScript copy of it.
-- **The server keeps the state.** The page only animates results it is sent. The random number generator, the balance, the jackpot pots and the Half-Life decay timer all live in the worker, as they would on a regulated game server.
-- **Fair presentation.** The two-scatter "anticipation" lights up only when the second scatter has actually landed. Wins smaller than the stake get no fanfare, because they are losses; a bought bonus is celebrated only if it returns more than its price, and its tier follows the net result. Bonus Buys are kept out of the per-spin statistics, and the developer demos are never paid or counted.
-- **The random numbers.** NumPy's PCG64, with Lemire's multiply-shift rejection for uniform integers, so a reel of any length has no modulo bias. The Lab's RNG section tests the stops it produces.
-- **Saves.** The session (balance, meter, pots, statistics, the RNG state) is saved in the browser and can be exported and imported as a file; a damaged save starts a fresh session instead of failing.
-- **No front-end libraries:** hand-written SVG charts and art, and synthesized Web Audio sound.
+Demo rounds use their own random stream and are never paid or counted: balance, RTP, statistics and badges only reflect paid rounds.
 
-## Run it locally
+### Lab tab
+
+The Lab compares the simulated nights, and only those, with the exact model. Every panel carries a test: Pearson χ² with bins pooled to an expectation of at least 5, or z against the exact standard error.
+
+![The Lab tab after a night of 100,000 spins](docs/img/lab.png)
+
+| Section | Panels |
+|---|---|
+| 1. Is the RTP right? | RTP convergence within its confidence funnel (accrued jackpot and meter value included); RTP by component; z-table of the 29 statistics; log of nights |
+| 2. Why does it converge slowly? | Win distribution; share of the return paid by wins ≥ x (half comes from wins ≥ 19×); P(ahead after n spins), ahead by ≥ 10% and ≥ 50%, from φⁿ by FFT; exact law of a batch's RTP (skewness γ/√B) |
+| 3. Does each feature follow its law? | Waits between triggers (geometric); Nine Lives trajectories (forward equation, quasi-stationary law) and length (empirical survival against exact counting bands); Hold & Win final boards; Half-Life decay times and the payout of every collecting strategy on the same nuclei; jackpot hazard 1/(1 − f) via the compensator, and uniform drop amounts |
+| 4. Is the RNG fair? | Uniformity of every reel stop (χ² per reel); losing streaks (geometric) and lag-1 correlation of wins; box reveals against their weights; the alive/dead coin |
+
+### You tab
+
+Session RTP against PAR-style confidence limits (RTP ± VI/√n), a bankroll fan of 2,000 simulated players, the win distribution against the exact probabilities, a z-table with the exact standard error of each statistic, and badges for rare events with their exact odds.
+
+## 5. Architecture
+
+```
+config/       game model (single source of truth)
+engine/       game rules, RNG, money, state: plain Python
+calculator/   exact report per RTP version
+simulator/    Monte Carlo, Lab statistics, verification table
+app/          session: accounts, saves, tracker, badges
+web/          front end (JS/SVG), Pyodide worker, bundle
+tools/        strip search, tuning, PAR workbook, session fan, bundler, dev server
+tests/        pytest suite
+docs/         design notes, PAR workbook, screenshots
+```
+
+- **Python in the browser.** The engine runs in a Web Worker through Pyodide (CPython compiled to WebAssembly). The worker acts as the game server; the page only renders the results it receives.
+- **Server-side state.** RNG, balances, jackpot pots and the Half-Life decay time live in the worker. The decay time is never sent to the page.
+- **RNG.** NumPy PCG64; uniform integers by Lemire's multiply-shift method with rejection (no modulo bias). The generator state is part of the save.
+- **Money.** Balances in integer cents; jackpot pots in integer micro-euros, paid rounded down to the cent.
+- **Saves.** Session, meter, pots, statistics and RNG state are stored in the browser and can be exported and imported as JSON. A damaged save starts a fresh session.
+- **Front end.** No framework; SVG symbols and charts, Web Audio sound. Deployed to GitHub Pages by [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
+## 6. Running and rebuilding
 
 ```bash
 pip install -r requirements.txt
-python -m pytest                  # 92 tests: engine, calculator, simulator, PAR sheet, session, Lab panels
-RUN_BROWSER_TESTS=1 python -m pytest tests/test_web.py   # 2 more in headless Chrome (needs google-chrome)
-python tools/serve.py 8765        # then open http://127.0.0.1:8765
+python -m pytest                                        # 92 tests
+RUN_BROWSER_TESTS=1 python -m pytest tests/test_web.py  # headless Chrome
+python tools/serve.py 8765                              # http://127.0.0.1:8765
 ```
 
-To rebuild after changing the maths:
-1. `python -m calculator --rtp all` computes the exact report of every version.
-2. `python tools/build_sessions.py --rtp 96` runs the 2,000-player bankroll fan (repeat for 94 and 92); each takes about 20 minutes.
-3. `python tools/build_par.py` regenerates the PAR sheet, then `python tools/build_web.py` bundles everything for the browser (and copies the PAR workbook and the design notes into `web/docs/`). The design notes PDF is committed prebuilt.
+After a change to the model:
 
-To verify a change, run `python -m simulator --spins 1e8 --rtp 96`; it takes about 25 minutes on 8 cores.
+```bash
+python -m calculator --rtp all              # exact reports, all versions
+python tools/build_sessions.py --rtp 96     # 2,000-player fan (~20 min per version)
+python tools/build_par.py                   # PAR workbook
+python tools/build_web.py                   # browser bundle; copies documents to web/docs/
+python -m simulator --spins 1e8 --rtp 96    # full verification (~25 min on 8 cores)
+```
+
+The design notes PDF is committed prebuilt.
 
 ---
-*Play money only. This is a portfolio piece on slot mathematics; it involves no real-money gambling.*
+
+*Play money only. A portfolio piece on slot mathematics; no real-money gambling.*
