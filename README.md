@@ -1,6 +1,6 @@
 # Schrödinger's Cat: a slot game with its maths in the open
 
-**[Play it in the browser](https://USERNAME.github.io/REPO/)**: play money only, no sign-up. The first visit downloads about 10 MB of Python.
+**[Play it in the browser](https://amirzablo.github.io/schrodingers-cat-slot/)**: play money only, no sign-up. The first visit downloads about 10 MB of Python.
 
 ![The game on the left, live statistics on the right](docs/img/game.png)
 
