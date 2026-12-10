@@ -816,3 +816,20 @@ table.stops tr.hd td { color: var(--muted); font-size: 10px; }
 .legend .k-lvl1 { height: 0; border-top: 2px dashed var(--cream); }
 .legend .k-lvl2 { height: 0; border-top: 2px dotted var(--red); }
 .legend .k-labdot { width: 7px; height: 7px; border-radius: 50%; background: var(--cream); border: 1px solid var(--gold); }
+
+/* phones: reels sized to the screen; the console stacks as meter + SPIN, readouts, buttons */
+@media (max-width: 640px) {
+  :root { --cell: clamp(44px, calc((100vw - 84px) / 5), 116px); }
+  .layout { padding: 10px 8px; gap: 16px; }
+  .marquee { padding: 6px 40px 10px; }
+  .marquee .sub { font-size: 10px; letter-spacing: .16em; }
+  .marquee::before, .marquee::after { display: none; }
+  .console { grid-template-columns: auto 1fr; grid-template-areas: "meter spin" "readouts readouts" "side side"; }
+  .console .spin { justify-self: center; }
+  .readout output { font-size: 17px; }
+  .readout label { letter-spacing: .18em; }
+  .marquee { padding: 6px 0 10px; }
+  .marquee h1 { padding-right: 76px; text-align: left; }
+  .marquee .sub { text-align: left; }
+  .rules-btn { top: 0; right: 40px; }
+}

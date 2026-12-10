@@ -75,17 +75,23 @@ def compare(st: SimStats, rep: dict, p_alive: float) -> list[Row]:
     if st.triggers:
         rows.append(_binom("P(cat alive | bonus)", p_alive, st.alive, st.triggers))
     nl, hw = rep["features"]["nine_lives"], rep["features"]["hold_and_win"]
+    # Feature means: the standard error uses the exact standard deviation of one feature when the
+    # calculator gives it. The sample sd of a few bonuses is almost always far too small (the rare big
+    # bonus is seldom in a small sample), which would make |z| huge on a perfectly normal session.
+    def feature_row(name, exact_mean, total, total_sq, count, exact_sd):
+        m = total / count
+        if exact_sd:
+            return Row(name, exact_mean, m, exact_sd / math.sqrt(count), "exact sd")
+        sd = math.sqrt(max(0.0, total_sq / count - m * m))
+        return Row(name, exact_mean, m, sd / math.sqrt(count), "sample sd")
     if st.alive > 1:
-        m = st.nl_spins / st.alive
-        sd = math.sqrt(max(0.0, st.nl_spins_sq / st.alive - m * m))
-        rows.append(Row("Nine Lives: mean free spins", nl["expected_spins"], m, sd / math.sqrt(st.alive), "sample sd"))
-        m = st.nl_win / st.alive
-        sd = math.sqrt(max(0.0, st.nl_win_sq / st.alive - m * m))
-        rows.append(Row("Nine Lives: mean win (x bet)", nl["ev_bets"], m, sd / math.sqrt(st.alive), "sample sd"))
+        rows.append(feature_row("Nine Lives: mean free spins", nl["expected_spins"], st.nl_spins, st.nl_spins_sq,
+                                st.alive, nl.get("sd_spins")))
+        rows.append(feature_row("Nine Lives: mean win (x bet)", nl["ev_bets"], st.nl_win, st.nl_win_sq,
+                                st.alive, nl.get("sd_bets")))
     if st.hw_count > 1:
-        m = st.hw_win / st.hw_count
-        sd = math.sqrt(max(0.0, st.hw_win_sq / st.hw_count - m * m))
-        rows.append(Row("Hold & Win: mean win, uncapped (x bet)", hw["ev_bets"], m, sd / math.sqrt(st.hw_count), "sample sd"))
+        rows.append(feature_row("Hold & Win: mean win, uncapped (x bet)", hw["ev_bets"], st.hw_win, st.hw_win_sq,
+                                st.hw_count, hw.get("sd_bets")))
         rows.append(_binom("Hold & Win: P(Grand)", hw["p_grand"], st.grands, st.hw_count))
     fills = 1 / rep["half_life"]["spins_per_fill"]
     rows.append(Row("Half-Life: meter fills per spin", fills, (st.hl_fills + st.accrued_fills) / n,

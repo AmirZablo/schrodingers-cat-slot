@@ -4,9 +4,20 @@
 
 ![The game on the left, live statistics on the right](docs/img/game.png)
 
-A complete 5×3, 243-ways video slot designed from the maths up. The left half is the game. The right half shows, while you play, how your results compare with the exact theory: RTP convergence with PAR-style confidence limits, a bankroll fan from 2,000 simulated players, the win distribution against the exact probabilities, and a z-score table.
+A complete 5×3, 243-ways video slot designed from the maths up, on the theme of Schrödinger's thought experiment: a cat in a sealed box, alive and dead until someone looks, its fate tied to one radioactive atom. Each piece of the experiment is a mechanic with the mathematics the physics suggests: the mystery box collapses like a measurement, the bonus asks whether the cat is alive, and the Half-Life minigame follows the law of radioactive decay.
 
-**⚙ Developer menu** (under the game) gathers everything that is not the game itself: verification tools, the operator's settings, and shortcuts for trying every feature at once: fill the Geiger meter for Half-Life, demo rounds of Nine Lives and Hold & Win (not paid, not counted), the 30-minute reality check, turbo animations, the PAR workbook and the design notes. Its **Leave for the night** is a developer verification tool, themed to fit the game but not a player feature: the engine plays up to a million spins on the same jackpot pots, and the **Lab** tab compares only those spins with the exact maths, so you can watch the law of large numbers do its work.
+The left half is the game; it also works on a phone. The right half shows, while you play, how your results compare with the exact theory: RTP convergence with PAR-style confidence limits, a bankroll fan from 2,000 simulated players, the win distribution against the exact probabilities, a z-score table, and badges for rare events with their exact odds.
+
+**⚙ Developer menu** (under the game) gathers everything that is not the game itself: verification tools, the operator's settings (RTP version, PAR sheet), and shortcuts for trying every feature at once: fill the Geiger meter for Half-Life, demo rounds of Nine Lives and Hold & Win, the 30-minute reality check, turbo animations, the PAR workbook and the design notes. Demos play the real maths at your bet, but nothing they win is paid or counted: balance, RTP, statistics and badges only ever see rounds you paid for.
+
+**Leave for the night** (in the same menu) is a developer verification tool, themed to fit the game but not a player feature: the engine plays 10⁴, 10⁵ or 10⁶ spins on the same jackpot pots, and the **Lab** tab compares only those spins with the exact maths, each panel with its own test (χ² or z, bins pooled to five expected counts):
+
+![The Lab tab after a night of 100,000 spins](docs/img/lab.png)
+
+1. **Is the RTP right?** RTP convergence inside its confidence funnel, the RTP by component, a z-score table, and the log of nights.
+2. **Why does it converge slowly?** The win distribution; where the return lives (half of it is paid by wins of 19× or more); the chance of being ahead after n spins, and ahead by 10% or 50%, computed exactly by FFT; and the exact, strongly skewed law of a batch's RTP, which is why a Gaussian does not fit it.
+3. **Does each feature follow its law?** Waits between bonuses (geometric), Nine Lives as a Markov chain (trajectories, and the survival of its length against exact counting bands), Hold & Win boards, Half-Life judged on every recorded nucleus (each collecting strategy pays the same on average; only the risk changes), and the jackpots' rising hazard and uniform drop amounts.
+4. **Is the RNG fair?** Uniformity of every reel stop, losing streaks and the lag-1 correlation of wins, and the other random draws (box reveals, the alive/dead coin).
 
 ## The game in numbers
 
@@ -48,21 +59,24 @@ Each lower version is a uniform downgrade of the one above it: a paying symbol i
 
 - **One engine.** The game engine is plain Python (`engine/`). The browser runs this exact code through Pyodide (Python compiled to WebAssembly) in a Web Worker that acts as the game server. The game you play is the same code that was verified, not a JavaScript copy of it.
 - **The server keeps the state.** The page only animates results it is sent. The random number generator, the balance, the jackpot pots and the Half-Life decay timer all live in the worker, as they would on a regulated game server.
-- **Fair presentation.** The two-scatter "anticipation" lights up only when the second scatter has actually landed. Wins smaller than the stake get no fanfare, because they are losses. Bonus Buys are kept out of the per-spin statistics.
+- **Fair presentation.** The two-scatter "anticipation" lights up only when the second scatter has actually landed. Wins smaller than the stake get no fanfare, because they are losses; a bought bonus is celebrated only if it returns more than its price, and its tier follows the net result. Bonus Buys are kept out of the per-spin statistics, and the developer demos are never paid or counted.
+- **The random numbers.** NumPy's PCG64, with Lemire's multiply-shift rejection for uniform integers, so a reel of any length has no modulo bias. The Lab's RNG section tests the stops it produces.
+- **Saves.** The session (balance, meter, pots, statistics, the RNG state) is saved in the browser and can be exported and imported as a file; a damaged save starts a fresh session instead of failing.
 - **No front-end libraries:** hand-written SVG charts and art, and synthesized Web Audio sound.
 
 ## Run it locally
 
 ```bash
 pip install -r requirements.txt
-python -m pytest                  # 53 tests: engine, calculator, simulator, PAR sheet, session
+python -m pytest                  # 92 tests: engine, calculator, simulator, PAR sheet, session, Lab panels
+RUN_BROWSER_TESTS=1 python -m pytest tests/test_web.py   # 2 more in headless Chrome (needs google-chrome)
 python tools/serve.py 8765        # then open http://127.0.0.1:8765
 ```
 
 To rebuild after changing the maths:
 1. `python -m calculator --rtp all` computes the exact report of every version.
 2. `python tools/build_sessions.py --rtp 96` runs the 2,000-player bankroll fan (repeat for 94 and 92); each takes about 20 minutes.
-3. `python tools/build_web.py` bundles everything for the browser, and `python tools/build_par.py` regenerates the PAR sheet.
+3. `python tools/build_par.py` regenerates the PAR sheet, then `python tools/build_web.py` bundles everything for the browser (and copies the PAR workbook and the design notes into `web/docs/`). The design notes PDF is committed prebuilt.
 
 To verify a change, run `python -m simulator --spins 1e8 --rtp 96`; it takes about 25 minutes on 8 cores.
 

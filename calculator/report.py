@@ -161,8 +161,15 @@ def compute(cfg: GameConfig) -> Report:
         "p_max_win": p_cap, "max_win_1_in": 1 / p_cap if p_cap > 0 else math.inf,
         "grid_tail_mass": tail,
     }
+    def _sd(pmf):                                       # standard deviation of a win pmf in tenths of the bet, in bets
+        k = np.arange(len(pmf)); m = float((k * pmf).sum()) / float(pmf.sum())
+        return math.sqrt(max(0.0, float((k * k * pmf).sum()) / float(pmf.sum()) - m * m)) / 10
+    lp = np.array(nl_length_pmf(cfg, nl.p_delta, 2_000))   # long enough that the pooled tail is negligible
+    ln = np.arange(len(lp))
+    nl_sd_spins = math.sqrt(max(0.0, float((ln * ln * lp).sum()) - float((ln * lp).sum()) ** 2))
     rep.features = {
         "nine_lives": {
+            "sd_bets": _sd(nl.pmf), "sd_spins": nl_sd_spins,
             "ev_bets": float(nl.ev) / 10, "expected_spins": float(nl.expected_spins),
             "p_free_spin_wins": float(nl.p_win), "lives_drift_per_spin": float(nl.drift),
             "p_lives_change": {str(k): float(v) for k, v in sorted(nl.p_delta.items())},
@@ -171,6 +178,7 @@ def compute(cfg: GameConfig) -> Report:
             "spectrum": nl_spectrum(cfg, nl.p_delta),
         },
         "hold_and_win": {
+            "sd_bets": _sd(hw.pmf),
             "ev_bets": float(hw.ev) / 10, "expected_respins": float(hw.expected_respins),
             "expected_final_coins": float(sum(f * q for f, q in hw.final_filled.items())),
             "p_grand": float(hw.p_grand), "grand_1_in_features": float(1 / hw.p_grand),
@@ -209,7 +217,8 @@ def compute(cfg: GameConfig) -> Report:
                             "rtp_share": float((xs[sel] * full[sel]).sum())})
     surv = np.cumsum(full[::-1])[::-1]
     paid = np.cumsum((xs * full)[::-1])[::-1]              # sum of x p(x) over wins >= x
-    for xv in sorted(set(np.round(np.logspace(-1, math.log10(cfg.max_win_x), 61), 1))):
+    round_x = {float(m * 10 ** k) for k in range(5) for m in (1, 2, 5) if m * 10 ** k <= cfg.max_win_x}
+    for xv in sorted(set(np.round(np.logspace(-1, math.log10(cfg.max_win_x), 61), 1)) | round_x):   # + round thresholds
         i = min(len(surv) - 1, int(round(xv * 10)))
         rep.ccdf[str(xv)] = float(surv[i])
         rep.return_ge[str(xv)] = float(paid[i] / paid[0])

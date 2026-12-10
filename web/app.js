@@ -464,6 +464,7 @@ async function demoBonus(kind) {
     say("");
     say(`Developer demo: ${kind === "alive" ? "Nine Lives" : "Hold & Win"} at ${eur(out.round.bet_cents)} · not paid, not counted`, { tone: "info" });
     await presentRound(out.round, out.state);
+    $("win").textContent = "—";                     // nothing was paid: the Win readout shows paid rounds only
     say(`Demo over: the ${eur(out.round.win_cents)} was not paid; balance, statistics and badges are unchanged.`, { tone: "info" });
   } finally {
     setBusy(false);
@@ -559,7 +560,7 @@ async function main() {
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && $("overlay").hidden && !e.repeat) { e.preventDefault(); play("spin"); }
   });
-  say(boot.state.half_life_pending ? "Your Geiger meter is full: play Half-Life." : "Press SPIN or the space bar.");
+  say(boot.state.half_life_pending ? "Your Geiger meter is full: play Half-Life." : (matchMedia("(pointer: coarse)").matches ? "Press SPIN." : "Press SPIN or the space bar."));
   if (!SELFTEST) await welcomeBack(boot.welcome);
   if (SELFTEST) selftest();
 }

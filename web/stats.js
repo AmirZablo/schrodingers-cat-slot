@@ -368,7 +368,9 @@ function whereLives(e) {
     errs.push([B[i].lo, sh, Math.max(0, sh - se), Math.min(1, sh + se), `wins ≥ ${B[i].lo}×: ${pct(sh, 1)} of the lab's reels return (exact ${pct(exv, 1)})`]);
   }
   const half = curve.find(([, v]) => v <= 0.5) || curve[curve.length - 1];
-  const ccdf = (x) => { const k = Object.keys(exact.ccdf).map(Number).filter((v) => v <= x).pop(); return exact.ccdf[String(k)]; };
+  // P(win >= x), read at the largest stored threshold <= x (the grid includes the round values 1, 2, 5, 10, ...)
+  const cc = Object.entries(exact.ccdf).map(([k, v]) => [Number(k), v]).sort((a, b) => a[0] - b[0]);
+  const ccdf = (x) => cc.filter(([k]) => k <= x + 1e-9).pop()[1];
   const r100 = curve.find(([x]) => x >= 100);
   return chart({ w: 380, h: 180, x: { min: 1, max: B[B.length - 1].lo, log: true, label: "win size x (× the bet)" },
     y: { min: 0, max: 1, label: "share of the return", fmt: (v) => (100 * v).toFixed(0) + "%" },

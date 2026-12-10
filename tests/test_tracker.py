@@ -80,3 +80,16 @@ def test_debug_meter_fill_is_neither_paid_nor_counted():
     y = s.stats()["you"]
     assert y["debug_fills"] == 1 and y["features"]["hl_fills"] == 0 and len(y["hl"]) == 0
     assert s.player.credits_cents == s.deposits_cents - y["staked_cents"] + y["won_cents"]
+
+
+def test_feature_means_use_the_exact_sd_so_two_small_bonuses_are_not_a_red_flag():
+    """Two modest Hold & Win bonuses once gave z = -14.9: the sample sd of two values is tiny. The
+    standard error of a feature mean must come from the exact law (Grand included)."""
+    from simulator.overnight import new_stats
+    from simulator.verify import compare
+    s = Session(seed=1)
+    st = new_stats(s.game, s.report)
+    st.spins, st.staked, st.triggers, st.hw_count = 250, 250.0, 2, 2
+    st.hw_win, st.hw_win_sq = 73.0, 36.0 ** 2 + 37.0 ** 2
+    row = next(r for r in compare(st, s.report, float(s.game.cfg.p_alive)) if r.name.startswith("Hold & Win: mean"))
+    assert row.method == "exact sd" and abs(row.z) < 1, row
